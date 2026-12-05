@@ -1,0 +1,372 @@
+#import "BorderMarqueePrefListController.h"
+#import <QuartzCore/QuartzCore.h>
+
+static NSUserDefaults *BMPrefsSuite(void) {
+    return [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.bordermarquee"];
+}
+
+static UIColor *BMPreviewColor(NSInteger index) {
+    CGFloat r = 0.15, g = 0.75, b = 1.00;
+    switch (index) {
+        case 1: r = 0.95; g = 0.20; b = 0.25; break;
+        case 2: r = 1.00; g = 0.55; b = 0.10; break;
+        case 3: r = 1.00; g = 0.85; b = 0.15; break;
+        case 4: r = 0.20; g = 0.85; b = 0.35; break;
+        case 5: r = 0.20; g = 0.55; b = 1.00; break;
+        case 6: r = 0.65; g = 0.30; b = 0.95; break;
+        case 7: r = 0.98; g = 0.45; b = 0.75; break;
+        case 8: r = 0.10; g = 0.90; b = 0.80; break;
+        case 9: r = 0.95; g = 0.95; b = 0.95; break;
+        case 10: r = 0.90; g = 0.15; b = 0.55; break;
+        default: break;
+    }
+    return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
+}
+
+@interface BorderMarqueePrefListController () {
+    UITableView *_bmTable;
+    UIView *_bmHeader;
+}
+- (void)rebuildPreview;
+@end
+
+@implementation BorderMarqueePrefListController
+
+- (id)specifiers {
+    if (_specifiers == nil) {
+        _specifiers = [[self loadSpecifiersFromPlistName:@"Root" target:self] mutableCopy];
+        [self bm_applyVisibility];
+    }
+    return _specifiers;
+}
+
+/// 根据当前偏好决定每行是否显示；键缺失（分组行 / 按钮）一律保留。
+- (BOOL)bm_shouldShowKey:(NSString *)key defs:(NSUserDefaults *)defs {
+    if (key == nil) return YES;
+
+    NSInteger mode = [defs integerForKey:@"BMMode"];
+    NSInteger trigger = [defs integerForKey:@"BMTrigger"];
+    BOOL rainbow = [defs boolForKey:@"BMGradRainbow"];
+    BOOL custom = [defs boolForKey:@"BMCustomColor"];
+    BOOL nightEnabled = [defs boolForKey:@"BMNightEnabled"];
+    // 单色类模式（呼吸 / 流星 / 霓虹 / 氛围 / 爆闪 / 静止）才支持预设单色与 RGB 自定义
+    BOOL singleColor = (mode == 1 || mode == 2 || mode == 3 || mode == 4 ||
+                        mode == 5 || mode == 8);
+
+    // RGB 开关：仅单色类模式
+    if ([key isEqual:@"BMCustomColor"]) {
+        return singleColor;
+    }
+    // RGB 滑杆：仅单色类模式且开启自定义色时
+    if ([key isEqual:@"BMColorR"] || [key isEqual:@"BMColorG"] || [key isEqual:@"BMColorB"]) {
+        return custom && singleColor;
+    }
+    // 渐变起止色：仅渐变模式且关闭彩虹时
+    if ([key isEqual:@"BMGradStart"] || [key isEqual:@"BMGradEnd"]) {
+        return (mode == 0) && !rainbow;
+    }
+    // 彩虹开关：仅渐变模式
+    if ([key isEqual:@"BMGradRainbow"]) {
+        return mode == 0;
+    }
+    // 单色 / 流星颜色：单色类模式
+    if ([key isEqual:@"BMColor"]) {
+        return singleColor;
+    }
+    // 流水配色：流水 / 屏幕流水灯模式
+    if ([key isEqual:@"BMFlowScheme"]) {
+        return (mode == 6 || mode == 7);
+    }
+    // 灯珠长 / 间隙：仅带灯珠的模式（渐变 / 呼吸 / 流星 / 流水 / 屏幕流水灯 / 七彩流星）
+    if ([key isEqual:@"BMBeadSize"] || [key isEqual:@"BMBeadGap"]) {
+        return (mode == 0 || mode == 1 || mode == 2 || mode == 6 ||
+                mode == 7 || mode == 12);
+    }
+    // 呼吸 / 脉动频率：呼吸 / 霓虹 / 氛围 / 七彩呼吸
+    if ([key isEqual:@"BMBreathSpeed"]) {
+        return (mode == 1 || mode == 3 || mode == 4 || mode == 9);
+    }
+    // 通知时长 / 颜色：通知场景
+    if ([key isEqual:@"BMNotifySeconds"] || [key isEqual:@"BMNotifyColor"]) {
+        return trigger == 2;
+    }
+    // 夜间降亮：开启夜间熄灭后
+    if ([key isEqual:@"BMNightDim"]) {
+        return nightEnabled;
+    }
+    return YES;
+}
+
+- (void)bm_applyVisibility {
+    @try {
+        if (_specifiers == nil) return;
+        NSUserDefaults *defs = BMPrefsSuite();
+        NSMutableIndexSet *hidden = [NSMutableIndexSet indexSet];
+        NSUInteger index = 0;
+        for (PSSpecifier *spec in _specifiers) {
+            NSString *key = [spec propertyForKey:@"key"];
+            if (![self bm_shouldShowKey:key defs:defs]) {
+                [hidden addIndex:index];
+            }
+            index++;
+        }
+        [_specifiers removeObjectsAtIndexes:hidden];
+
+        // 去掉条目被全部隐藏后留下的空分组标题（连续分组 / 末尾分组）
+        NSMutableArray *survive = [NSMutableArray array];
+        PSSpecifier *pendingGroup = nil;
+        BOOL groupHasRow = NO;
+        for (PSSpecifier *spec in _specifiers) {
+            NSString *cell = [spec propertyForKey:@"cell"];
+            BOOL isGroup = [cell isEqual:@"PSGroupCell"];
+            if (isGroup) {
+                if (pendingGroup && groupHasRow) [survive addObject:pendingGroup];
+                pendingGroup = spec;
+                groupHasRow = NO;
+            } else {
+                if (pendingGroup) { [survive addObject:pendingGroup]; pendingGroup = nil; }
+                groupHasRow = YES;
+                [survive addObject:spec];
+            }
+        }
+        if (pendingGroup && groupHasRow) [survive addObject:pendingGroup];
+        [_specifiers setArray:survive];
+    } @catch (id e) {
+    }
+}
+
+/// 运行时安全取列表视图：PSListController 的 view 即其 UITableView；
+/// 不同版本若结构不同，退回 KVC，整段包在 @try 内，避免未识别选择器把 Preferences 带崩。
+- (UITableView *)bm_tableView {
+    @try {
+        if ([self.view isKindOfClass:[UITableView class]]) {
+            return (UITableView *)self.view;
+        }
+        id v = [self valueForKey:@"tableView"];
+        if ([v isKindOfClass:[UITableView class]]) {
+            return (UITableView *)v;
+        }
+    } @catch (id e) {
+    }
+    return nil;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    @try {
+        _bmTable = [self bm_tableView];
+        [self rebuildPreview];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onPrefsChanged:)
+                                                     name:NSUserDefaultsDidChangeNotification
+                                                   object:nil];
+    } @catch (id e) {
+    }
+}
+
+- (void)onPrefsChanged:(NSNotification *)note {
+    [self performSelectorOnMainThread:@selector(refreshAndPreview) withObject:nil waitUntilDone:NO];
+}
+
+- (void)refreshAndPreview {
+    @try {
+        [self reloadSpecifiers];
+        [self bm_applyVisibility];
+        _bmTable = [self bm_tableView];
+        [self rebuildPreview];
+    } @catch (id e) {
+    }
+}
+
+- (void)resetDefaults:(id)sender {
+    @try {
+        NSUserDefaults *defs = BMPrefsSuite();
+        NSDictionary<NSString *, id> *current = [defs dictionaryRepresentation];
+        for (NSString *key in current.allKeys) {
+            [defs removeObjectForKey:key];
+        }
+        [defs synchronize];
+        [self reloadSpecifiers];
+        [self bm_applyVisibility];
+        _bmTable = [self bm_tableView];
+        [self rebuildPreview];
+    } @catch (id e) {
+    }
+}
+
+- (void)rebuildPreview {
+    if (!_bmTable) return;
+    @try {
+        NSUserDefaults *defs = BMPrefsSuite();
+        NSInteger mode = [defs integerForKey:@"BMMode"];
+        id rb = [defs objectForKey:@"BMGradRainbow"];
+        BOOL rainbow = rb ? [rb boolValue] : YES;
+        NSInteger start = [defs integerForKey:@"BMGradStart"];
+        NSInteger end = [defs integerForKey:@"BMGradEnd"];
+        CGFloat width = [defs doubleForKey:@"BMWidth"];
+        if (width < 1.0) width = 4.0;
+        id br = [defs objectForKey:@"BMBrightness"];
+        CGFloat brightness = br ? [br doubleValue] : 1.0;
+        if (brightness < 0.2) brightness = 1.0;
+
+        CGFloat tableWidth = _bmTable.bounds.size.width > 0 ? _bmTable.bounds.size.width : 320.0;
+        UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 170.0)];
+        header.backgroundColor = [UIColor clearColor];
+        header.layer.opacity = brightness;
+
+        CGRect rect = CGRectInset(header.bounds, 24.0, 20.0);
+        CAShapeLayer *mask = [CAShapeLayer layer];
+        mask.fillColor = [UIColor clearColor].CGColor;
+        mask.strokeColor = [UIColor whiteColor].CGColor;
+        mask.lineWidth = width;
+        mask.lineCap = kCALineCapRound;
+        mask.path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:22.0].CGPath;
+
+        CAGradientLayer *gradient = [CAGradientLayer layer];
+        gradient.frame = header.bounds;
+        gradient.mask = mask;
+        if (mode == 6 || mode == 7 || mode == 9 || mode == 10 || mode == 11 || mode == 12) {
+            // 流水灯：多色离散示意
+            NSArray<UIColor *> *palette = @[
+                BMPreviewColor(1), BMPreviewColor(2), BMPreviewColor(3),
+                BMPreviewColor(4), BMPreviewColor(5), BMPreviewColor(6),
+                BMPreviewColor(1)
+            ];
+            NSMutableArray<id> *cg = [NSMutableArray array];
+            for (UIColor *c in palette) [cg addObject:(id)c.CGColor];
+            gradient.colors = cg;
+        } else if (rainbow) {
+            gradient.colors = @[
+                (id)[UIColor colorWithRed:0.95 green:0.20 blue:0.25 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:1.00 green:0.55 blue:0.10 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:1.00 green:0.85 blue:0.15 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:0.20 green:0.85 blue:0.35 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:0.20 green:0.75 blue:1.00 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:0.65 green:0.30 blue:0.95 alpha:1.0].CGColor,
+                (id)[UIColor colorWithRed:0.95 green:0.20 blue:0.25 alpha:1.0].CGColor
+            ];
+        } else {
+            gradient.colors = @[
+                (id)BMPreviewColor(start).CGColor,
+                (id)BMPreviewColor(end).CGColor
+            ];
+        }
+        gradient.startPoint = CGPointMake(0.0, 0.15);
+        gradient.endPoint = CGPointMake(1.0, 0.85);
+        [header.layer addSublayer:gradient];
+
+        _bmTable.tableHeaderView = header;
+        _bmHeader = header;
+    } @catch (id e) {
+    }
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+
+#pragma mark - 赞助 / QQ 群
+
+/// 弹出赞助面板：半透明蒙层 + 圆角卡片 + 收款码
+- (void)showSponsor {
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+
+    UIControl *backdrop = [[UIControl alloc] initWithFrame:vc.view.bounds];
+    backdrop.backgroundColor = [UIColor clearColor];
+    [backdrop addTarget:self action:@selector(closeSponsorPanel)
+       forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:backdrop];
+
+    UIView *card = [[UIView alloc] init];
+    card.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    card.layer.cornerRadius = 16.0;
+    card.layer.masksToBounds = YES;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [vc.view addSubview:card];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"赞助一下（喝杯饮料）";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:title];
+
+    UIImage *qrImage = [UIImage imageNamed:@"SponsorQR.png"
+                                  inBundle:[NSBundle bundleForClass:[self class]]
+             compatibleWithTraitCollection:nil];
+    UIImageView *qr = [[UIImageView alloc] initWithImage:qrImage];
+    qr.contentMode = UIViewContentModeScaleAspectFit;
+    qr.layer.cornerRadius = 8.0;
+    qr.layer.masksToBounds = YES;
+    qr.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:qr];
+
+    UILabel *hint = [[UILabel alloc] init];
+    hint.text = qrImage ? @"微信扫一扫上面的二维码即可赞助，也可以截图后从相册选图付款"
+                        : @"收款码图片缺失，请重新安装插件后再试";
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.textColor = [UIColor secondaryLabelColor];
+    hint.textAlignment = NSTextAlignmentCenter;
+    hint.numberOfLines = 0;
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:hint];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:15];
+    [close addTarget:self action:@selector(closeSponsorPanel)
+    forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:close];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:300.0],
+
+        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+
+        [qr.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12.0],
+        [qr.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [qr.widthAnchor constraintEqualToConstant:200.0],
+        [qr.heightAnchor constraintEqualToConstant:272.0],
+
+        [hint.topAnchor constraintEqualToAnchor:qr.bottomAnchor constant:10.0],
+        [hint.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [hint.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20.0],
+
+        [close.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:6.0],
+        [close.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [close.heightAnchor constraintEqualToConstant:40.0],
+        [close.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10.0],
+    ]];
+
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)closeSponsorPanel {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+/// 加入 QQ 群：优先群名片深链，失败退回网页
+- (void)joinQQGroup {
+    NSURL *qq = [NSURL URLWithString:@"mqqapi://card/show_pslcard?src_type=internal"
+                                     @"&version=1&uin=934601686&card_type=group&source=qrcode"];
+    if (qq) {
+        [[UIApplication sharedApplication] openURL:qq options:@{} completionHandler:^(BOOL ok) {
+            if (!ok) {
+                NSURL *web = [NSURL URLWithString:@"https://qun.qq.com/"];
+                if (web) [[UIApplication sharedApplication] openURL:web
+                                                            options:@{}
+                                                  completionHandler:nil];
+            }
+        }];
+    }
+}
+
+@end
