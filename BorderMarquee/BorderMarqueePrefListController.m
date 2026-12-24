@@ -31,6 +31,10 @@ static UIColor *BMPreviewColor(NSInteger index) {
 - (void)rebuildPreview;
 @end
 
+static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
+static NSString *const kBMCURRENTVersion = @"0.4.33";
+static BOOL bmChangelogPresented = NO;
+
 @implementation BorderMarqueePrefListController
 
 - (id)specifiers {
@@ -138,6 +142,22 @@ static UIColor *BMPreviewColor(NSInteger index) {
                                                    object:nil];
     } @catch (id e) {
     }
+}
+
+/// 首次进入设置页（或版本变化后）自动弹一次更新内容
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (bmChangelogPresented) return;
+    bmChangelogPresented = YES;
+    @try {
+        NSUserDefaults *defs = BMPrefsSuite();
+        NSString *seen = [defs stringForKey:kBMLastSeenVersionKey];
+        if ([seen isEqualToString:kBMCURRENTVersion]) return;
+        [defs setObject:kBMCURRENTVersion forKey:kBMLastSeenVersionKey];
+        [defs synchronize];
+    } @catch (id e) {
+    }
+    [self performSelector:@selector(showChangelog) withObject:nil afterDelay:0.4];
 }
 
 - (void)onPrefsChanged:(NSNotification *)note {
@@ -296,6 +316,110 @@ static UIColor *BMPreviewColor(NSInteger index) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+
+#pragma mark - 更新内容
+
+- (void)showChangelog {
+    NSString *text =
+        @"0.4.33\n"
+        @"· 设置页新增「本版更新内容」入口，进入设置会自动提示一次\n"
+        @"· 刘海调试：「避开刘海」开关，按屏幕实测安全区自动下移灯带\n"
+        @"· 刘海调试：「顶部下移 0–80pt」滑条，可手动精调\n"
+        @"· 插件详情简介按现有功能重写\n\n"
+        @"0.4.32\n"
+        @"· 修复来通知不亮：改为扫描全部窗口检测横幅，轮询降到 1 秒\n"
+        @"· 新增「试一下通知灯效」，点一下即可验证链路\n"
+        @"· 灵动岛环改为独立开关，全屏隐藏与常态条件都不再影响它\n"
+        @"· 灵动岛支持大小 70–150%、左右 ±40pt 微调\n"
+        @"· 设置页精简为 7 组，滑条标签统一标注范围与作用\n\n"
+        @"0.4.30\n"
+        @"· 新增灵动岛跑马灯\n"
+        @"· 全新图标，设置页改为卡片式预览";
+
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+
+    UIControl *backdrop = [[UIControl alloc] initWithFrame:vc.view.bounds];
+    backdrop.backgroundColor = [UIColor clearColor];
+    [backdrop addTarget:self action:@selector(closeChangelogPanel)
+       forControlEvents:UIControlEventTouchUpInside];
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [vc.view addSubview:backdrop];
+
+    UIView *card = [[UIView alloc] init];
+    card.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    card.layer.cornerRadius = 16.0;
+    card.layer.masksToBounds = YES;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [vc.view addSubview:card];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"更新内容";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:title];
+
+    UILabel *ver = [[UILabel alloc] init];
+    ver.text = kBMCURRENTVersion;
+    ver.font = [UIFont systemFontOfSize:12];
+    ver.textColor = [UIColor secondaryLabelColor];
+    ver.textAlignment = NSTextAlignmentCenter;
+    ver.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:ver];
+
+    UITextView *body = [[UITextView alloc] init];
+    body.text = text;
+    body.font = [UIFont systemFontOfSize:13];
+    body.textColor = [UIColor labelColor];
+    body.backgroundColor = [UIColor clearColor];
+    body.editable = NO;
+    body.scrollEnabled = YES;
+    body.alwaysBounceVertical = YES;
+    body.textContainerInset = UIEdgeInsetsMake(4.0, 2.0, 4.0, 2.0);
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:body];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"知道了" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:15];
+    [close addTarget:self action:@selector(closeChangelogPanel)
+    forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:close];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:300.0],
+
+        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+
+        [ver.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:2.0],
+        [ver.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [ver.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+
+        [body.topAnchor constraintEqualToAnchor:ver.bottomAnchor constant:8.0],
+        [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12.0],
+        [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
+        [body.heightAnchor constraintEqualToConstant:320.0],
+
+        [close.topAnchor constraintEqualToAnchor:body.bottomAnchor constant:6.0],
+        [close.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [close.heightAnchor constraintEqualToConstant:40.0],
+        [close.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10.0],
+    ]];
+
+    [body setContentOffset:CGPointZero animated:NO];
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)closeChangelogPanel {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
 
 #pragma mark - 赞助 / QQ 群
 

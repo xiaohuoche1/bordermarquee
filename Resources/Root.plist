@@ -7,36 +7,36 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>基础</string>
 			<key>footerText</key>
 			<string>「启用跑马灯」是总开关，关掉后下面所有设置都不生效。</string>
+			<key>label</key>
+			<string>基础</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>BMEnabled</string>
-			<key>label</key>
-			<string>启用跑马灯</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMEnabled</string>
+			<key>label</key>
+			<string>启用跑马灯</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMMode</string>
-			<key>label</key>
-			<string>灯光模式</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMMode</string>
+			<key>label</key>
+			<string>灯光模式</string>
 			<key>validTitles</key>
 			<array>
 				<string>彩色渐变</string>
@@ -73,24 +73,24 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>亮度与颜色</string>
 			<key>footerText</key>
 			<string>单色只作用于呼吸 / 流星 / 霓虹 / 氛围这类单色灯效；彩虹渐变只作用于彩色渐变；流水配色只管流水灯。</string>
+			<key>label</key>
+			<string>亮度与颜色</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMColor</string>
-			<key>label</key>
-			<string>单色</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMColor</string>
+			<key>label</key>
+			<string>单色</string>
 			<key>validTitles</key>
 			<array>
 				<string>青蓝</string>
@@ -123,28 +123,28 @@
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>BMGradRainbow</string>
-			<key>label</key>
-			<string>彩虹渐变</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMGradRainbow</string>
+			<key>label</key>
+			<string>彩虹渐变</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMFlowScheme</string>
-			<key>label</key>
-			<string>流水配色</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMFlowScheme</string>
+			<key>label</key>
+			<string>流水配色</string>
 			<key>validTitles</key>
 			<array>
 				<string>全彩</string>
@@ -163,145 +163,145 @@
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMBrightness</string>
-			<key>label</key>
-			<string>亮度 20–100%</string>
 			<key>default</key>
 			<real>1.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.2</real>
+			<key>key</key>
+			<string>BMBrightness</string>
+			<key>label</key>
+			<string>亮度 20–100%</string>
 			<key>max</key>
 			<real>1.0</real>
+			<key>min</key>
+			<real>0.2</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMGlow</string>
-			<key>label</key>
-			<string>光晕 0–1</string>
 			<key>default</key>
 			<real>0.55</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
+			<key>key</key>
+			<string>BMGlow</string>
+			<key>label</key>
+			<string>光晕 0–1</string>
 			<key>max</key>
 			<real>1.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>形状与速度</string>
 			<key>footerText</key>
 			<string>速度只影响会流动的灯效；圆角填 0 表示跟随屏幕真实曲率。
 刘海屏若灯带压到刘海上：打开「避开刘海」按实测安全区自动下移，或用「顶部下移」手动指定（手动值优先于开关）。</string>
+			<key>label</key>
+			<string>形状与速度</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMWidth</string>
-			<key>label</key>
-			<string>灯带宽度 1–12pt</string>
 			<key>default</key>
 			<real>4.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>1.0</real>
+			<key>key</key>
+			<string>BMWidth</string>
+			<key>label</key>
+			<string>灯带宽度 1–12pt</string>
 			<key>max</key>
 			<real>12.0</real>
+			<key>min</key>
+			<real>1.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMCornerRadius</string>
-			<key>label</key>
-			<string>圆角 0=跟随屏幕</string>
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
+			<key>key</key>
+			<string>BMCornerRadius</string>
+			<key>label</key>
+			<string>圆角 0=跟随屏幕</string>
 			<key>max</key>
 			<real>60.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>BMAutoNotch</string>
-			<key>label</key>
-			<string>避开刘海 / 灵动岛</string>
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMAutoNotch</string>
+			<key>label</key>
+			<string>避开刘海 / 灵动岛</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMTopInset</string>
-			<key>label</key>
-			<string>顶部下移 0–80pt</string>
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
+			<key>key</key>
+			<string>BMTopInset</string>
+			<key>label</key>
+			<string>顶部下移 0–80pt</string>
 			<key>max</key>
 			<real>80.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMSpeed</string>
-			<key>label</key>
-			<string>速度 0–1</string>
 			<key>default</key>
 			<real>0.5</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
+			<key>key</key>
+			<string>BMSpeed</string>
+			<key>label</key>
+			<string>速度 0–1</string>
 			<key>max</key>
 			<real>1.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMDirection</string>
-			<key>label</key>
-			<string>方向</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMDirection</string>
+			<key>label</key>
+			<string>方向</string>
 			<key>validTitles</key>
 			<array>
 				<string>顺时针</string>
@@ -316,24 +316,24 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>什么时候亮</string>
 			<key>footerText</key>
 			<string>「来通知」独立生效，不受这里的条件限制。夜间时段内整圈关闭。</string>
+			<key>label</key>
+			<string>什么时候亮</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMTrigger</string>
-			<key>label</key>
-			<string>常态显示</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMTrigger</string>
+			<key>label</key>
+			<string>常态显示</string>
 			<key>validTitles</key>
 			<array>
 				<string>一直亮</string>
@@ -350,16 +350,16 @@
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>key</key>
-			<string>BMScope</string>
-			<key>label</key>
-			<string>显示范围</string>
 			<key>default</key>
 			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>BMScope</string>
+			<key>label</key>
+			<string>显示范围</string>
 			<key>validTitles</key>
 			<array>
 				<string>全部界面</string>
@@ -376,226 +376,234 @@
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMFullscreenHide</string>
 			<key>label</key>
 			<string>全屏 App 时隐藏</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMNightEnabled</string>
 			<key>label</key>
 			<string>夜间熄灭</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>23.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMNightStart</string>
 			<key>label</key>
 			<string>夜间开始 0–23 时</string>
-			<key>default</key>
-			<real>23.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
 			<key>max</key>
 			<real>23.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMNightEnd</string>
-			<key>label</key>
-			<string>夜间结束 0–23 时</string>
 			<key>default</key>
 			<real>7.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.0</real>
+			<key>key</key>
+			<string>BMNightEnd</string>
+			<key>label</key>
+			<string>夜间结束 0–23 时</string>
 			<key>max</key>
 			<real>23.0</real>
+			<key>min</key>
+			<real>0.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMLowPowerFlash</string>
 			<key>label</key>
 			<string>低电量闪红（≤20%）</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>来通知</string>
 			<key>footerText</key>
 			<string>通知横幅一出现就整圈亮起，锁屏 / 息屏也照常亮，亮完自动收起。</string>
+			<key>label</key>
+			<string>来通知</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMNotifyFlash</string>
 			<key>label</key>
 			<string>来通知亮一圈</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMNotifySeconds</string>
-			<key>label</key>
-			<string>亮起 1–15 秒</string>
 			<key>default</key>
 			<real>5.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>1.0</real>
+			<key>key</key>
+			<string>BMNotifySeconds</string>
+			<key>label</key>
+			<string>亮起 1–15 秒</string>
 			<key>max</key>
 			<real>15.0</real>
+			<key>min</key>
+			<real>1.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>testNotify</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>试一下通知灯效</string>
-			<key>action</key>
-			<string>testNotify</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>灵动岛</string>
 			<key>footerText</key>
 			<string>只对灵动岛机型有效。独立开关，不受「全屏 App 时隐藏」和「常态显示」影响。</string>
+			<key>label</key>
+			<string>灵动岛</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>key</key>
-			<string>BMIslandEnabled</string>
-			<key>label</key>
-			<string>围着灵动岛转</string>
 			<key>default</key>
 			<false/>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandEnabled</string>
+			<key>label</key>
+			<string>围着灵动岛转</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMIslandScale</string>
-			<key>label</key>
-			<string>大小 70–150%</string>
 			<key>default</key>
 			<real>1.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>0.7</real>
+			<key>key</key>
+			<string>BMIslandScale</string>
+			<key>label</key>
+			<string>大小 70–150%</string>
 			<key>max</key>
 			<real>1.5</real>
+			<key>min</key>
+			<real>0.7</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
 			<string>BMIslandOffsetX</string>
 			<key>label</key>
 			<string>左右 ±40pt</string>
-			<key>default</key>
-			<real>0.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>-40.0</real>
 			<key>max</key>
 			<real>40.0</real>
+			<key>min</key>
+			<real>-40.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>key</key>
-			<string>BMIslandOffsetY</string>
-			<key>label</key>
-			<string>上下 ±10pt</string>
 			<key>default</key>
 			<real>0.0</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
-			<key>min</key>
-			<real>-10.0</real>
+			<key>key</key>
+			<string>BMIslandOffsetY</string>
+			<key>label</key>
+			<string>上下 ±10pt</string>
 			<key>max</key>
 			<real>10.0</real>
+			<key>min</key>
+			<real>-10.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>关于</string>
 			<key>footerText</key>
 			<string>季伯灯 · 0.4.33 · 适配 iOS 15.0 – 17.3.1</string>
+			<key>label</key>
+			<string>关于</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>showChangelog</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>本版更新内容</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>resetDefaults:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>恢复默认设置</string>
-			<key>action</key>
-			<string>resetDefaults:</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>showSponsor</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>查看微信赞助码</string>
-			<key>action</key>
-			<string>showSponsor</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>joinQQGroup</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>加入 QQ 交流群 · 934601686</string>
-			<key>action</key>
-			<string>joinQQGroup</string>
 		</dict>
 	</array>
 </dict>
