@@ -45,7 +45,6 @@ static UIColor *BMPreviewColor(NSInteger index) {
     if (key == nil) return YES;
 
     NSInteger mode = [defs integerForKey:@"BMMode"];
-    NSInteger trigger = [defs integerForKey:@"BMTrigger"];
     BOOL rainbow = [defs boolForKey:@"BMGradRainbow"];
     BOOL custom = [defs boolForKey:@"BMCustomColor"];
     BOOL nightEnabled = [defs boolForKey:@"BMNightEnabled"];
@@ -86,9 +85,10 @@ static UIColor *BMPreviewColor(NSInteger index) {
     if ([key isEqual:@"BMBreathSpeed"]) {
         return (mode == 1 || mode == 3 || mode == 4 || mode == 9);
     }
-    // 通知时长 / 颜色：通知场景
+    // 通知时长 / 颜色：跟随「来通知就跑马灯」开关，与常亮/充电触发方式无关
     if ([key isEqual:@"BMNotifySeconds"] || [key isEqual:@"BMNotifyColor"]) {
-        return trigger == 2;
+        id nf = [defs objectForKey:@"BMNotifyFlash"];
+        return nf ? [nf boolValue] : YES;
     }
     // 夜间降亮：开启夜间熄灭后
     if ([key isEqual:@"BMNightDim"]) {
@@ -194,6 +194,18 @@ static UIColor *BMPreviewColor(NSInteger index) {
     }
 }
 
+/// 分组标题统一样式：紫色小字，和卡片里的强调色呼应
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    @try {
+        if ([view isKindOfClass:[UITableViewHeaderFooterView class]]) {
+            UITableViewHeaderFooterView *hv = (UITableViewHeaderFooterView *)view;
+            hv.textLabel.textColor = [UIColor colorWithRed:0.45 green:0.33 blue:0.95 alpha:1.0];
+            hv.textLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        }
+    } @catch (id e) {
+    }
+}
+
 - (void)rebuildPreview {
     if (!_bmTable) return;
     @try {
@@ -210,11 +222,25 @@ static UIColor *BMPreviewColor(NSInteger index) {
         if (brightness < 0.2) brightness = 1.0;
 
         CGFloat tableWidth = _bmTable.bounds.size.width > 0 ? _bmTable.bounds.size.width : 320.0;
-        UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 170.0)];
+        UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 206.0)];
         header.backgroundColor = [UIColor clearColor];
-        header.layer.opacity = brightness;
 
-        CGRect rect = CGRectInset(header.bounds, 24.0, 20.0);
+        // 卡片容器：让预览像一张独立卡片，而不是裸线条浮在页面上
+        UIView *card = [[UIView alloc] initWithFrame:CGRectInset(header.bounds, 12.0, 6.0)];
+        card.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+        card.layer.cornerRadius = 16.0;
+        card.layer.cornerCurve = kCACornerCurveContinuous;
+        card.layer.masksToBounds = YES;
+        [header addSubview:card];
+
+        // 灯带示意（亮度只作用在这一层，避免把下面的文字一起变暗）
+        UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, card.bounds.size.width, 112.0)];
+        strip.backgroundColor = [UIColor clearColor];
+        strip.layer.opacity = brightness;
+        strip.userInteractionEnabled = NO;
+        [card addSubview:strip];
+
+        CGRect rect = CGRectInset(strip.bounds, 24.0, 18.0);
         CAShapeLayer *mask = [CAShapeLayer layer];
         mask.fillColor = [UIColor clearColor].CGColor;
         mask.strokeColor = [UIColor whiteColor].CGColor;
@@ -223,7 +249,7 @@ static UIColor *BMPreviewColor(NSInteger index) {
         mask.path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:22.0].CGPath;
 
         CAGradientLayer *gradient = [CAGradientLayer layer];
-        gradient.frame = header.bounds;
+        gradient.frame = strip.bounds;
         gradient.mask = mask;
         if (mode == 6 || mode == 7 || mode == 9 || mode == 10 || mode == 11 || mode == 12) {
             // 流水灯：多色离散示意
@@ -253,7 +279,36 @@ static UIColor *BMPreviewColor(NSInteger index) {
         }
         gradient.startPoint = CGPointMake(0.0, 0.15);
         gradient.endPoint = CGPointMake(1.0, 0.85);
-        [header.layer addSublayer:gradient];
+        [strip.layer addSublayer:gradient];
+
+        // 品牌行：色条 + 名称 + 当前参数摘要
+        UIView *accent = [[UIView alloc] initWithFrame:CGRectMake(18.0, 124.0, 4.0, 30.0)];
+        accent.backgroundColor = [UIColor colorWithRed:0.49 green:0.36 blue:1.00 alpha:1.0];
+        accent.layer.cornerRadius = 2.0;
+        [card addSubview:accent];
+
+        UILabel *brand = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 118.0,
+                                                                  card.bounds.size.width - 48.0, 22.0)];
+        brand.text = @"季伯灯";
+        brand.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
+        brand.textColor = [UIColor labelColor];
+        [card addSubview:brand];
+
+        NSInteger secondsV = (NSInteger)[defs integerForKey:@"BMNotifySeconds"];
+        BOOL notifyOn = [defs objectForKey:@"BMNotifyFlash"] ? [defs boolForKey:@"BMNotifyFlash"] : YES;
+        NSString *summary = [NSString stringWithFormat:@"灯带宽 %.0f pt · 亮度 %.0f%% · 来通知%@",
+                             width, brightness * 100.0, notifyOn ? @"亮一圈" : @"不亮"];
+        if (notifyOn && secondsV > 0) {
+            summary = [summary stringByAppendingFormat:@"（%ld 秒）", (long)secondsV];
+        }
+        UILabel *detail = [[UILabel alloc] initWithFrame:CGRectMake(30.0, 140.0,
+                                                                   card.bounds.size.width - 48.0, 18.0)];
+        detail.text = summary;
+        detail.font = [UIFont systemFontOfSize:11.5];
+        detail.textColor = [UIColor secondaryLabelColor];
+        detail.adjustsFontSizeToFitWidth = YES;
+        detail.minimumScaleFactor = 0.8;
+        [card addSubview:detail];
 
         _bmTable.tableHeaderView = header;
         _bmHeader = header;

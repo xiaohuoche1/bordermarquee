@@ -1224,8 +1224,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (void)flashForNotification {
-    NSInteger trigger = [BMPrefs intKey:kBMTrigger default:0];
-    if (trigger != 2) return; // 通知场景才用横幅点亮
+    // 通知点亮独立于「常态显示条件」：开关打开后，常亮 / 仅充电 / 仅通知下收到横幅都会亮
+    if (![BMPrefs boolKey:BMNotifyFlash default:YES]) return;
     double seconds = [BMPrefs doubleKey:kBMNotifySeconds default:5.0];
     if (seconds < 1.0) seconds = 1.0;
     if (seconds > 15.0) seconds = 15.0;
@@ -1258,7 +1258,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 - (void)evaluateVisibility {
     BOOL enabled = [BMPrefs boolKey:kBMEnabled default:YES];
-    if (!enabled || _locked || _screenOff) {
+    BOOL notifyActive = (CFAbsoluteTimeGetCurrent() < _notifyUntil);
+    // 通知点亮期间豁免锁屏 / 息屏判断：来通知本来就是要亮给人看
+    if (!enabled || (!notifyActive && (_locked || _screenOff))) {
         [self detachOverlay];
         return;
     }
@@ -1285,19 +1287,20 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
 
     NSInteger trigger = [BMPrefs intKey:kBMTrigger default:0];
-    BOOL notifyActive = (CFAbsoluteTimeGetCurrent() < _notifyUntil);
     BOOL show = NO;
     switch (trigger) {
         case 1: // 仅充电
             show = _charging;
             break;
-        case 2: // 通知提醒：横幅点亮后保持 N 秒
-            show = notifyActive;
+        case 2: // 仅通知
+            show = NO;
             break;
         default: // 常亮
             show = YES;
             break;
     }
+    // 收到通知时无条件补一段点亮
+    show = show || notifyActive;
 
     if (!show) {
         [self detachOverlay];

@@ -40,6 +40,7 @@ const char *BMFlowScheme        = "BMFlowScheme";
 const char *BMNightDim          = "BMNightDim";
 const char *BMFullscreenHide    = "BMFullscreenHide";
 const char *BMWidthAuto          = "BMWidthAuto";
+const char *BMNotifyFlash        = "BMNotifyFlash";
 
 @implementation BMPrefs
 

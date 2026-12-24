@@ -41,6 +41,7 @@ extern const char *kBMNightEnd;
 /// 低电量红色闪烁提醒（bool）
 extern const char *kBMLowPowerFlash;
 extern const char *BMWidthAuto;
+extern const char *BMNotifyFlash;
 /// 通知提醒专用颜色预设（int，0 ~ 10）
 extern const char *BMNotifyColor;
 /// 充电时显示电量进度环（bool）
