@@ -86,6 +86,10 @@ extern const char *BMIslandGap;
 extern const char *BMIslandWidth;
 /// 灵动岛灯带上下微调（double，pt，-10 – 10）
 extern const char *BMIslandOffsetY;
+/// 灵动岛环大小（double，0.7 – 1.5，按岛体基准尺寸缩放）
+extern const char *BMIslandScale;
+/// 灵动岛环左右微调（double，pt，-40 – 40）
+extern const char *BMIslandOffsetX;
 /// 进入前台 App（游戏 / 视频等全屏界面）时自动隐藏灯带（bool）
 extern const char *BMFullscreenHide;
 

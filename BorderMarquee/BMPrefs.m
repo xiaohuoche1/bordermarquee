@@ -45,6 +45,8 @@ const char *BMIslandEnabled      = "BMIslandEnabled";
 const char *BMIslandGap          = "BMIslandGap";
 const char *BMIslandWidth        = "BMIslandWidth";
 const char *BMIslandOffsetY      = "BMIslandOffsetY";
+const char *BMIslandScale        = "BMIslandScale";
+const char *BMIslandOffsetX      = "BMIslandOffsetX";
 
 @implementation BMPrefs
 

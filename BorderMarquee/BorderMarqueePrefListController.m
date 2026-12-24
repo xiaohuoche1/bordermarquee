@@ -1,5 +1,6 @@
 #import "BorderMarqueePrefListController.h"
 #import <QuartzCore/QuartzCore.h>
+#import <dlfcn.h>
 
 static NSUserDefaults *BMPrefsSuite(void) {
     return [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.bordermarquee"];
@@ -41,61 +42,30 @@ static UIColor *BMPreviewColor(NSInteger index) {
 }
 
 /// 根据当前偏好决定每行是否显示；键缺失（分组行 / 按钮）一律保留。
+/// 0.4.32 起设置页大幅精简，只剩「和当前灯效 / 开关有关」的行需要条件显隐。
 - (BOOL)bm_shouldShowKey:(NSString *)key defs:(NSUserDefaults *)defs {
     if (key == nil) return YES;
 
     NSInteger mode = [defs integerForKey:@"BMMode"];
-    BOOL rainbow = [defs boolForKey:@"BMGradRainbow"];
-    BOOL custom = [defs boolForKey:@"BMCustomColor"];
-    BOOL nightEnabled = [defs boolForKey:@"BMNightEnabled"];
-    // 单色类模式（呼吸 / 流星 / 霓虹 / 氛围 / 爆闪 / 静止）才支持预设单色与 RGB 自定义
+    // 单色类模式：呼吸 / 流星 / 霓虹 / 氛围 / 爆闪 / 静止
     BOOL singleColor = (mode == 1 || mode == 2 || mode == 3 || mode == 4 ||
                         mode == 5 || mode == 8);
 
-    // RGB 开关：仅单色类模式
-    if ([key isEqual:@"BMCustomColor"]) {
-        return singleColor;
-    }
-    // RGB 滑杆：仅单色类模式且开启自定义色时
-    if ([key isEqual:@"BMColorR"] || [key isEqual:@"BMColorG"] || [key isEqual:@"BMColorB"]) {
-        return custom && singleColor;
-    }
-    // 渐变起止色：仅渐变模式且关闭彩虹时
-    if ([key isEqual:@"BMGradStart"] || [key isEqual:@"BMGradEnd"]) {
-        return (mode == 0) && !rainbow;
-    }
-    // 彩虹开关：仅渐变模式
-    if ([key isEqual:@"BMGradRainbow"]) {
-        return mode == 0;
-    }
-    // 单色 / 流星颜色：单色类模式
-    if ([key isEqual:@"BMColor"]) {
-        return singleColor;
-    }
-    // 流水配色：流水 / 屏幕流水灯模式
-    if ([key isEqual:@"BMFlowScheme"]) {
-        return (mode == 6 || mode == 7);
-    }
-    // 灯珠长 / 间隙：仅带灯珠的模式（渐变 / 呼吸 / 流星 / 流水 / 屏幕流水灯 / 七彩流星）
-    if ([key isEqual:@"BMBeadSize"] || [key isEqual:@"BMBeadGap"]) {
-        return (mode == 0 || mode == 1 || mode == 2 || mode == 6 ||
-                mode == 7 || mode == 12);
-    }
-    // 呼吸 / 脉动频率：呼吸 / 霓虹 / 氛围 / 七彩呼吸
-    if ([key isEqual:@"BMBreathSpeed"]) {
-        return (mode == 1 || mode == 3 || mode == 4 || mode == 9);
-    }
-    // 通知时长 / 颜色：跟随「来通知就跑马灯」开关，与常亮/充电触发方式无关
-    if ([key isEqual:@"BMNotifySeconds"] || [key isEqual:@"BMNotifyColor"]) {
+    if ([key isEqual:@"BMColor"]) return singleColor;
+    if ([key isEqual:@"BMGradRainbow"]) return (mode == 0);
+    if ([key isEqual:@"BMFlowScheme"]) return (mode == 6 || mode == 7);
+
+    // 通知亮起时长：跟随「来通知亮一圈」
+    if ([key isEqual:@"BMNotifySeconds"]) {
         id nf = [defs objectForKey:@"BMNotifyFlash"];
         return nf ? [nf boolValue] : YES;
     }
-    // 夜间降亮：开启夜间熄灭后
-    if ([key isEqual:@"BMNightDim"]) {
-        return nightEnabled;
+    // 夜间时段：只在开启夜间熄灭后出现
+    if ([key isEqual:@"BMNightStart"] || [key isEqual:@"BMNightEnd"]) {
+        return [defs boolForKey:@"BMNightEnabled"];
     }
-    // 灵动岛环的微调项：开关打开后才出现
-    if ([key isEqual:@"BMIslandGap"] || [key isEqual:@"BMIslandWidth"] ||
+    // 灵动岛的大小 / 位置微调：开关打开后才出现
+    if ([key isEqual:@"BMIslandScale"] || [key isEqual:@"BMIslandOffsetX"] ||
         [key isEqual:@"BMIslandOffsetY"]) {
         id ie = [defs objectForKey:@"BMIslandEnabled"];
         return ie ? [ie boolValue] : NO;
@@ -300,7 +270,7 @@ static UIColor *BMPreviewColor(NSInteger index) {
         brand.textColor = [UIColor labelColor];
         [card addSubview:brand];
 
-        NSInteger secondsV = (NSInteger)[defs integerForKey:@"BMNotifySeconds"];
+        NSInteger secondsV = (NSInteger)[defs doubleForKey:@"BMNotifySeconds"];
         BOOL notifyOn = [defs objectForKey:@"BMNotifyFlash"] ? [defs boolForKey:@"BMNotifyFlash"] : YES;
         NSString *summary = [NSString stringWithFormat:@"灯带宽 %.0f pt · 亮度 %.0f%% · 来通知%@",
                              width, brightness * 100.0, notifyOn ? @"亮一圈" : @"不亮"];
@@ -428,6 +398,31 @@ static UIColor *BMPreviewColor(NSInteger index) {
             }
         }];
     }
+}
+
+/// 发一条测试通知给 SpringBoard 侧，用它验证通知灯效（不依赖真实的微信 / 短信通知）
+static BOOL BMPostTestNotify(void) {
+    const char *paths[] = {"/usr/lib/libnotify.dylib", "/usr/lib/libnotify.so", "/usr/lib/libSystem.B.dylib"};
+    for (int i = 0; i < 3; i++) {
+        void *h = dlopen(paths[i], RTLD_LAZY);
+        if (!h) continue;
+        int (*post)(const char *) = (int (*)(const char *))dlsym(h, "notify_post");
+        if (post) {
+            post("com.jiboteng.bordermarquee.test");
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)testNotify {
+    BOOL ok = BMPostTestNotify();
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"通知灯效测试"
+                                                              message:(ok ? @"已发出测试信号，回到桌面等 1–2 秒，边框应整圈亮起后自动收起。\n\n如果没反应：把「来通知亮一圈」关掉再打开一次，再点这个按钮。"
+                                                                           : @"测试通道不可用，请直接发一条微信消息验证。")
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 @end
