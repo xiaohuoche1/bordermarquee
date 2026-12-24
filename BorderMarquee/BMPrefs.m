@@ -41,6 +41,10 @@ const char *BMNightDim          = "BMNightDim";
 const char *BMFullscreenHide    = "BMFullscreenHide";
 const char *BMWidthAuto          = "BMWidthAuto";
 const char *BMNotifyFlash        = "BMNotifyFlash";
+const char *BMIslandEnabled      = "BMIslandEnabled";
+const char *BMIslandGap          = "BMIslandGap";
+const char *BMIslandWidth        = "BMIslandWidth";
+const char *BMIslandOffsetY      = "BMIslandOffsetY";
 
 @implementation BMPrefs
 

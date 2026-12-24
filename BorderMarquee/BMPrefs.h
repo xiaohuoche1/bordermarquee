@@ -78,6 +78,14 @@ extern const char *BMAutoNotch;
 extern const char *BMFlowScheme;
 /// 夜间时段降亮而非全灭（bool，开启后夜间保留微光）
 extern const char *BMNightDim;
+/// 灵动岛跑马灯开关（bool，仅灵动岛机型有效）
+extern const char *BMIslandEnabled;
+/// 灵动岛灯带离岛边缘距离（double，pt，0.0 – 8.0）
+extern const char *BMIslandGap;
+/// 灵动岛灯带粗细（double，pt，0 = 跟随主灯带宽度）
+extern const char *BMIslandWidth;
+/// 灵动岛灯带上下微调（double，pt，-10 – 10）
+extern const char *BMIslandOffsetY;
 /// 进入前台 App（游戏 / 视频等全屏界面）时自动隐藏灯带（bool）
 extern const char *BMFullscreenHide;
 

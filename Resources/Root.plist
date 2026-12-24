@@ -718,6 +718,80 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>灵动岛跑马灯</string>
+			<key>footerText</key>
+			<string>只对灵动岛机型（iPhone 14 Pro 及以后）生效，刘海 / 非全面屏机型打开也不会显示。岛环沿用同一套灯效、颜色、通知联动与夜间规则，不需要另外配一遍。「离岛距离」= 灯带内边贴住岛体外缘留多少空隙；「岛环粗细」拉到 0 就自动跟随主灯带的宽度。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>BMIslandEnabled</string>
+			<key>label</key>
+			<string>围着灵动岛转一圈</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>key</key>
+			<string>BMIslandGap</string>
+			<key>label</key>
+			<string>离岛距离 0–8pt</string>
+			<key>default</key>
+			<real>2.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>8.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>key</key>
+			<string>BMIslandWidth</string>
+			<key>label</key>
+			<string>岛环粗细 0=跟随</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>12.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>key</key>
+			<string>BMIslandOffsetY</string>
+			<key>label</key>
+			<string>上下微调 ±10pt</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>min</key>
+			<real>-10.0</real>
+			<key>max</key>
+			<real>10.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>夜间优先级最高：时间段内整圈关闭；若同时打开「夜间降亮保留微光」，则改成压暗常亮而不是全灭。</string>
 			<key>label</key>
@@ -826,7 +900,7 @@
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>感谢支持季伯灯的持续维护。点击上方查看微信赞助二维码；也可通过 QQ 交流群反馈问题。
-季伯灯 · 0.4.29 · 适配 iOS 15.0 – 17.3.1</string>
+季伯灯 · 0.4.30 · 适配 iOS 15.0 – 17.3.1</string>
 			<key>label</key>
 			<string>关于与支持</string>
 		</dict>

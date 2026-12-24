@@ -1007,7 +1007,76 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 @end
 
-#pragma mark - 管理器
+#pragma mark - 灵动岛环（复用边框视图的灯效，只换成胶囊几何）
+
+@interface BMIslandView : BMBorderView
+@end
+
+@implementation BMIslandView
+
+/// 岛环的 frame 由管理器按灵动岛位置设定，绝不能被父类「铺满宿主」的逻辑改掉
+- (void)layoutSubviews {
+    [self rebuildPath];
+}
+
+/// 岛环的几何由管理器给定的 frame 决定：自身 bounds 就是「岛 + 间隙 + 半个线宽」的外扩框，
+/// 所以不吃离屏边距、不吃顶部避让、不做整体缩放，圆角固定为半高（胶囊）。
+- (CGFloat)currentEdgeInset {
+    return 0.0;
+}
+
+- (CGFloat)currentTopInset {
+    return 0.0;
+}
+
+- (CGFloat)currentScale {
+    return 1.0;
+}
+
+- (CGFloat)currentCornerRadius {
+    return 0.0;
+}
+
+/// 粗细：BMIslandWidth 为 0 时跟随主灯带
+- (CGFloat)currentLineWidth {
+    CGFloat w = [BMPrefs doubleKey:BMIslandWidth default:0.0];
+    if (!isfinite(w) || w <= 0.0) {
+        return [super currentLineWidth];
+    }
+    if (w < 1.0) w = 1.0;
+    if (w > 12.0) w = 12.0;
+    return w;
+}
+
+- (CGRect)computeLayoutRectWithRadius:(CGFloat *)radiusOut width:(CGFloat *)widthOut {
+    CGFloat width = [self currentLineWidth];
+    if (!isfinite(width) || width < 1.0) width = 1.0;
+    if (width > 12.0) width = 12.0;
+
+    CGRect rect = CGRectInset(self.bounds, width / 2.0, width / 2.0);
+    if (rect.size.width < 8.0 || rect.size.height < 4.0) {
+        rect = CGRectMake(0, 0, 8, 4);
+    }
+    CGFloat r = rect.size.height / 2.0;
+    // 硬约束：2r 不得大于短边，避免 CGPathAddRoundedRect 断言
+    r = MIN(r, MIN(rect.size.width, rect.size.height) / 2.0);
+    if (!isfinite(r) || r < 0.0) r = 0.0;
+
+    if (radiusOut) *radiusOut = r;
+    if (widthOut) *widthOut = width;
+    return rect;
+}
+
+/// 胶囊周长：两条直边 + 一整圈（两个半圆）
+- (CGFloat)perimeter {
+    CGFloat width = 0.0;
+    CGRect rect = [self computeLayoutRectWithRadius:NULL width:&width];
+    CGFloat r = rect.size.height / 2.0;
+    CGFloat straight = MAX(0.0, rect.size.width - 2.0 * r);
+    return 2.0 * straight + 2.0 * (CGFloat)M_PI * r;
+}
+
+@end
 
 @interface BMManager : NSObject
 
@@ -1018,6 +1087,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 @interface BMManager () {
     BMBorderView *_borderView;
+    BMIslandView *_islandView;
     NSTimer *_pollTimer;
     BOOL _locked;
     BOOL _screenOff;
@@ -1246,6 +1316,71 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
     _borderView.frame = win.bounds;
     [win bringSubviewToFront:_borderView];
+
+    [self syncIslandOverlayInWindow:win];
+}
+
+/// 灵动岛环：只有灵动岛机型（竖屏、顶部安全区 ≥ 55）才挂；
+/// 几何用「屏宽等比」推算岛体尺寸，再外扩间隙与半个线宽作为视图框。
+- (CGRect)islandFrameInWindow:(UIWindow *)win lineWidth:(CGFloat)width {
+    if (!win) return CGRectZero;
+    CGRect b = win.bounds;
+    if (b.size.width <= 0.0 || b.size.height <= 0.0) return CGRectZero;
+    if (b.size.width > b.size.height) return CGRectZero;   // 横屏不画
+    CGFloat top = win.safeAreaInsets.top;
+    if (!isfinite(top) || top < 55.0) return CGRectZero;   // 刘海 47 / 无刘海 20 一律不画
+
+    CGFloat scale = b.size.width / 393.0;                  // 以 iPhone 14 Pro 为基准
+    CGFloat islandW = 126.0 * scale;
+    CGFloat islandH = 37.3 * scale;
+    CGFloat islandY = 11.0 * scale;
+
+    CGFloat gap = [BMPrefs doubleKey:BMIslandGap default:2.0];
+    if (!isfinite(gap) || gap < 0.0) gap = 0.0;
+    if (gap > 8.0) gap = 8.0;
+    CGFloat dy = [BMPrefs doubleKey:BMIslandOffsetY default:0.0];
+    if (!isfinite(dy)) dy = 0.0;
+    if (dy < -10.0) dy = -10.0;
+    if (dy > 10.0) dy = 10.0;
+
+    CGFloat pad = gap + width / 2.0;
+    CGRect f = CGRectMake((b.size.width - islandW) / 2.0 - pad,
+                          islandY + dy - pad,
+                          islandW + pad * 2.0,
+                          islandH + pad * 2.0);
+    // 顶边不得越过屏幕，避免环被窗口裁掉一半
+    if (f.origin.y < 0.0) f.origin.y = 0.0;
+    if (!isfinite(f.size.width) || f.size.width < 8.0) return CGRectZero;
+    return f;
+}
+
+- (void)syncIslandOverlayInWindow:(UIWindow *)win {
+    BOOL want = [BMPrefs boolKey:BMIslandEnabled default:NO];
+    if (!want) {
+        if (_islandView) {
+            [_islandView pauseAnimations];
+            [_islandView removeFromSuperview];
+            _islandView = nil;
+        }
+        return;
+    }
+    if (!_islandView) {
+        _islandView = [[BMIslandView alloc] initWithFrame:CGRectZero];
+        _islandView.userInteractionEnabled = NO;
+    }
+    CGFloat width = [_islandView currentLineWidth];
+    CGRect f = [self islandFrameInWindow:win lineWidth:width];
+    if (CGRectIsEmpty(f)) {
+        _islandView.hidden = YES;
+        return;
+    }
+    if (_islandView.superview != win) {
+        [win addSubview:_islandView];
+    }
+    if (!CGRectEqualToRect(_islandView.frame, f)) {
+        _islandView.frame = f;
+    }
+    [win bringSubviewToFront:_islandView];
 }
 
 - (void)detachOverlay {
@@ -1253,6 +1388,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         [_borderView pauseAnimations];
         [_borderView removeFromSuperview];
         _borderView = nil;
+    }
+    if (_islandView) {
+        [_islandView pauseAnimations];
+        [_islandView removeFromSuperview];
+        _islandView = nil;
     }
 }
 
@@ -1321,8 +1461,19 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         [_borderView reloadConfig];
     }
     [_borderView syncProgress];
-    _prefsDirty = NO;
     _borderView.hidden = NO;
+
+    // 灵动岛环：跟随同一套灯效与状态，几何由 syncIslandOverlayInWindow 负责
+    if (_islandView) {
+        _islandView.forceFlash = lowFlash;
+        _islandView.nightDimmed = nightDim;
+        _islandView.notifyActive = notifyActive;
+        if (_prefsDirty || [_islandView configChanged]) {
+            [_islandView reloadConfig];
+        }
+        _islandView.hidden = NO;
+    }
+    _prefsDirty = NO;
 }
 
 @end

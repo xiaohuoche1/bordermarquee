@@ -94,6 +94,12 @@ static UIColor *BMPreviewColor(NSInteger index) {
     if ([key isEqual:@"BMNightDim"]) {
         return nightEnabled;
     }
+    // 灵动岛环的微调项：开关打开后才出现
+    if ([key isEqual:@"BMIslandGap"] || [key isEqual:@"BMIslandWidth"] ||
+        [key isEqual:@"BMIslandOffsetY"]) {
+        id ie = [defs objectForKey:@"BMIslandEnabled"];
+        return ie ? [ie boolValue] : NO;
+    }
     return YES;
 }
 
