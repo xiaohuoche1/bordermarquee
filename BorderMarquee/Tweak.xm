@@ -164,6 +164,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 /// 夜间降亮态（管理器下发，容器透明度再乘一档微光）
 @property (nonatomic, assign) BOOL nightDimmed;
 
+/// 是否启用「刘海屏灯带绕行」：灯带在刘海处下凹绕着刘海走，仅刘海机型竖屏生效
+- (BOOL)notchWrapActive;
+
 /// 配置是否相对上次发生变化（用于避免每秒轮询重置动画）
 - (BOOL)configChanged;
 - (void)reloadConfig;
@@ -205,6 +208,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _cachedPauseOnState;
     NSInteger _cachedFlowScheme;
     BOOL _cachedNightDim;
+    BOOL _cachedNotchWrap;
+    CGFloat _cachedNotchRatio;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -270,6 +275,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         _cachedPauseOnState = NO;
         _cachedFlowScheme = -1;
         _cachedNightDim = NO;
+        _cachedNotchWrap = NO;
+        _cachedNotchRatio = -1;
         _progressLevel = 0.0;
     }
     return self;
@@ -336,7 +343,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 - (CGFloat)currentTopInset {
     CGFloat top = [BMPrefs doubleKey:BMTopInset default:0.0];
-    if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:NO]) {
+    // 刘海绕行已把顶部折成凹口，此时不再整条下移，避免凹口深度被叠加两次
+    if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:NO] && ![self notchWrapActive]) {
         // 实测安全区是状态栏高度（刘海 47 / 灵动岛 59），整段压下去太多；
         // 乘 0.66 得到「刚好看不见刘海凹口」的下移量（47 → 31，59 → 39）
         top = [self measuredTopSafeArea] * 0.66;
@@ -344,6 +352,39 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (!isfinite(top) || top < 0.0) top = 0.0;
     if (top > 80.0) top = 80.0;
     return top;
+}
+
+- (BOOL)notchWrapActive {
+    if (![BMPrefs boolKey:kBMNotchWrap default:NO]) return NO;
+    CGRect b = self.bounds;
+    if (b.size.width < 100.0 || b.size.height <= b.size.width) return NO; // 横屏刘海在侧边，不做凹口
+    CGFloat t = [self measuredTopSafeArea];
+    // 刘海机型安全区约 47；灵动岛机型 59（另有岛环）、无刘海机型 20，都不开凹口
+    return (t >= 24.0 && t <= 56.0);
+}
+
+/// 刘海半宽：按屏宽比例取，默认 38%，限制在 25 – 60% 且不超过「上半部分圆角之后」的可用宽度
+- (CGFloat)notchHalfWidthInRect:(CGRect)rect radius:(CGFloat)r {
+    CGFloat ratio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
+    if (!isfinite(ratio) || ratio < 25.0) ratio = 25.0;
+    if (ratio > 60.0) ratio = 60.0;
+    CGFloat nw = rect.size.width * ratio / 200.0;
+    CGFloat maxHalf = (rect.size.width / 2.0) - r - 2.0;
+    if (maxHalf < 2.0) return 0.0;
+    if (nw > maxHalf) nw = maxHalf;
+    return nw;
+}
+
+/// 刘海凹口深度：从矩形顶边下探到「刘海下缘 + 半个线宽」，并限制在矩形高度的 30% 内
+- (CGFloat)notchDepthInRect:(CGRect)rect {
+    if (![self notchWrapActive]) return 0.0;
+    CGFloat t = [self measuredTopSafeArea];
+    CGFloat d = (t + [self currentLineWidth] * 0.5) - CGRectGetMinY(rect);
+    if (!isfinite(d) || d < 5.0) return 0.0;
+    CGFloat cap = rect.size.height * 0.30;
+    if (cap < 5.0) return 0.0;
+    if (d > cap) d = cap;
+    return d;
 }
 
 - (CGFloat)currentScale {
@@ -449,6 +490,93 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return p;
 }
 
+/// 顶部中间下凹的闭合轮廓：从刘海口左下角起步顺时针绕一圈，凹口两侧竖直、底部水平
+- (UIBezierPath *)wrapPathWithRect:(CGRect)R radius:(CGFloat)r
+                        notchHalf:(CGFloat)nw depth:(CGFloat)d {
+    if (nw < 2.0 || d <= 0.0) {
+        return [UIBezierPath bezierPathWithRoundedRect:R cornerRadius:r];
+    }
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat x0 = CGRectGetMinX(R), x1 = CGRectGetMaxX(R);
+    CGFloat y0 = CGRectGetMinY(R), y1 = CGRectGetMaxY(R);
+    CGFloat mx = CGRectGetMidX(R);
+    CGFloat a = (CGFloat)M_PI;
+
+    [p moveToPoint:CGPointMake(mx - nw, y0 + d)];
+    [p addLineToPoint:CGPointMake(mx + nw, y0 + d)];
+    [p addLineToPoint:CGPointMake(mx + nw, y0)];
+    [p addLineToPoint:CGPointMake(x1 - r, y0)];
+    [p addArcWithCenter:CGPointMake(x1 - r, y0 + r) radius:r
+            startAngle:-a / 2.0 endAngle:0.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(x1, y1 - r)];
+    [p addArcWithCenter:CGPointMake(x1 - r, y1 - r) radius:r
+            startAngle:0.0 endAngle:a / 2.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(x0 + r, y1)];
+    [p addArcWithCenter:CGPointMake(x0 + r, y1 - r) radius:r
+            startAngle:a / 2.0 endAngle:a clockwise:YES];
+    [p addLineToPoint:CGPointMake(x0, y0 + r)];
+    [p addArcWithCenter:CGPointMake(x0 + r, y0 + r) radius:r
+            startAngle:a endAngle:3.0 * a / 2.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(mx - nw, y0)];
+    [p closePath];
+    return p;
+}
+
+/// 屏幕流水灯双股：起点放在刘海口底中点，两股从凹口底向左右反向出发
+- (UIBezierPath *)wrapBorderPathFromTopCenterClockwise:(BOOL)cw rect:(CGRect)R
+                                                radius:(CGFloat)r
+                                             notchHalf:(CGFloat)nw
+                                                 depth:(CGFloat)d {
+    if (nw < 2.0 || d <= 0.0) {
+        return [self borderPathFromTopCenterClockwise:cw rect:R radius:r];
+    }
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat x0 = CGRectGetMinX(R), x1 = CGRectGetMaxX(R);
+    CGFloat y0 = CGRectGetMinY(R), y1 = CGRectGetMaxY(R);
+    CGFloat mx = CGRectGetMidX(R);
+    CGFloat a = (CGFloat)M_PI;
+    if (cw) {
+        [p moveToPoint:CGPointMake(mx, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx + nw, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx + nw, y0)];
+        [p addLineToPoint:CGPointMake(x1 - r, y0)];
+        [p addArcWithCenter:CGPointMake(x1 - r, y0 + r) radius:r
+                startAngle:-a / 2.0 endAngle:0.0 clockwise:YES];
+        [p addLineToPoint:CGPointMake(x1, y1 - r)];
+        [p addArcWithCenter:CGPointMake(x1 - r, y1 - r) radius:r
+                startAngle:0.0 endAngle:a / 2.0 clockwise:YES];
+        [p addLineToPoint:CGPointMake(x0 + r, y1)];
+        [p addArcWithCenter:CGPointMake(x0 + r, y1 - r) radius:r
+                startAngle:a / 2.0 endAngle:a clockwise:YES];
+        [p addLineToPoint:CGPointMake(x0, y0 + r)];
+        [p addArcWithCenter:CGPointMake(x0 + r, y0 + r) radius:r
+                startAngle:a endAngle:3.0 * a / 2.0 clockwise:YES];
+        [p addLineToPoint:CGPointMake(mx - nw, y0)];
+        [p addLineToPoint:CGPointMake(mx - nw, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx, y0 + d)];
+    } else {
+        [p moveToPoint:CGPointMake(mx, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx - nw, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx - nw, y0)];
+        [p addLineToPoint:CGPointMake(x0 + r, y0)];
+        [p addArcWithCenter:CGPointMake(x0 + r, y0 + r) radius:r
+                startAngle:3.0 * a / 2.0 endAngle:a clockwise:NO];
+        [p addLineToPoint:CGPointMake(x0, y1 - r)];
+        [p addArcWithCenter:CGPointMake(x0 + r, y1 - r) radius:r
+                startAngle:a endAngle:a / 2.0 clockwise:NO];
+        [p addLineToPoint:CGPointMake(x1 - r, y1)];
+        [p addArcWithCenter:CGPointMake(x1 - r, y1 - r) radius:r
+                startAngle:a / 2.0 endAngle:0.0 clockwise:NO];
+        [p addLineToPoint:CGPointMake(x1, y0 + r)];
+        [p addArcWithCenter:CGPointMake(x1 - r, y0 + r) radius:r
+                startAngle:0.0 endAngle:-a / 2.0 clockwise:NO];
+        [p addLineToPoint:CGPointMake(mx + nw, y0)];
+        [p addLineToPoint:CGPointMake(mx + nw, y0 + d)];
+        [p addLineToPoint:CGPointMake(mx, y0 + d)];
+    }
+    return p;
+}
+
 - (void)rebuildPath {
     CGRect b = self.bounds;
     if (b.size.width < 20 || b.size.height < 20) return;
@@ -456,15 +584,30 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat radius = 0.0, width = 0.0;
     CGRect rect = [self computeLayoutRectWithRadius:&radius width:&width];
 
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect
-                                                     cornerRadius:radius];
+    // 刘海屏绕行：矩形顶边在刘海处下凹，灯带沿凹口绕过刘海
+    CGFloat notchHalf = 0.0, notchDepth = 0.0;
+    if ([self notchWrapActive]) {
+        notchHalf = [self notchHalfWidthInRect:rect radius:radius];
+        notchDepth = [self notchDepthInRect:rect];
+    }
+    if (notchHalf < 2.0) notchDepth = 0.0;
+
+    UIBezierPath *path = (notchDepth > 0.0)
+        ? [self wrapPathWithRect:rect radius:radius notchHalf:notchHalf depth:notchDepth]
+        : [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
     _maskLayer.path = path.CGPath;
     _maskLayer.lineWidth = width;
 
     if (_cachedMode == 7) {
-        // 屏幕流水灯：两条路径都从顶部中心出发，保证起点在正上方中点
-        UIBezierPath *right = [self borderPathFromTopCenterClockwise:YES rect:rect radius:radius];
-        UIBezierPath *left = [self borderPathFromTopCenterClockwise:NO rect:rect radius:radius];
+        // 屏幕流水灯：两条路径都从顶部中心（有刘海时为凹口底中点）出发
+        UIBezierPath *right = [self wrapBorderPathFromTopCenterClockwise:YES rect:rect
+                                                                  radius:radius
+                                                               notchHalf:notchHalf
+                                                                   depth:notchDepth];
+        UIBezierPath *left = [self wrapBorderPathFromTopCenterClockwise:NO rect:rect
+                                                                 radius:radius
+                                                              notchHalf:notchHalf
+                                                                  depth:notchDepth];
         _strokeLayer.path = right.CGPath;
         _strokeLayer.lineWidth = width;
         _strokeLayer2.path = left.CGPath;
@@ -495,7 +638,16 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (r < 12.0) r = 12.0;
     r = MIN(r, MIN(w, h) / 2.0);
     if (!isfinite(r) || r < 0.0) r = 0.0;
-    return 2.0 * (w + h) - 8.0 * r + 2.0 * (CGFloat)M_PI * r;
+    CGFloat total = 2.0 * (w + h) - 8.0 * r + 2.0 * (CGFloat)M_PI * r;
+    if ([self notchWrapActive]) {
+        // 凹口把顶部横线折成「下探 + 水平 + 上行」，净增两段竖直深度
+        CGRect rct = CGRectMake(inset, inset + top, w, h);
+        CGFloat nw = [self notchHalfWidthInRect:rct radius:r];
+        CGFloat nd = [self notchDepthInRect:rct];
+        if (nw >= 2.0 && nd > 0.0) total += 2.0 * nd;
+    }
+    if (!isfinite(total) || total <= 0.0) total = 1.0;
+    return total;
 }
 
 - (UIColor *)effectiveColor {
@@ -538,6 +690,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL pauseOnState = [BMPrefs boolKey:BMPauseOnState default:NO];
     NSInteger flowScheme = [BMPrefs intKey:BMFlowScheme default:0];
     BOOL nightDim = self.nightDimmed;
+    BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
+    CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
     return (width != _cachedWidth || speed != _cachedSpeed ||
             mode != _cachedMode || color != _cachedColor ||
             direction != _cachedDirection ||
@@ -557,7 +711,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             brightness != _cachedBrightness ||
             pauseOnState != _cachedPauseOnState ||
             flowScheme != _cachedFlowScheme ||
-            nightDim != _cachedNightDim);
+            nightDim != _cachedNightDim ||
+            notchWrap != _cachedNotchWrap ||
+            notchRatio != _cachedNotchRatio);
 }
 
 - (void)reloadConfig {
@@ -599,6 +755,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL pauseOnState = [BMPrefs boolKey:BMPauseOnState default:NO];
     NSInteger flowScheme = [BMPrefs intKey:BMFlowScheme default:0];
     BOOL nightDim = self.nightDimmed;
+    BOOL notchWrap = [BMPrefs boolKey:kBMNotchWrap default:NO];
+    CGFloat notchRatio = [BMPrefs doubleKey:kBMNotchWidth default:38.0];
 
     _cachedWidth = width;
     _cachedSpeed = speed;
@@ -628,6 +786,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     _cachedPauseOnState = pauseOnState;
     _cachedFlowScheme = flowScheme;
     _cachedNightDim = nightDim;
+    _cachedNotchWrap = notchWrap;
+    _cachedNotchRatio = notchRatio;
 
     [self rebuildPath];
     [self applyAppearance];
@@ -1029,6 +1189,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 - (CGFloat)currentTopInset {
     return 0.0;
+}
+
+/// 岛环是闭合胶囊，不做刘海凹口
+- (BOOL)notchWrapActive {
+    return NO;
 }
 
 - (CGFloat)currentScale {

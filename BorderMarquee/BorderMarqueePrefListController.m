@@ -24,6 +24,36 @@ static UIColor *BMPreviewColor(NSInteger index) {
     return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
 }
 
+/// 预览用的刘海凹口轮廓（几何与 SpringBoard 侧一致，但这里是独立实现，不引用 dylib 符号）
+static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat d) {
+    if (nw < 2.0 || d <= 0.0) {
+        return [UIBezierPath bezierPathWithRoundedRect:R cornerRadius:r];
+    }
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat x0 = CGRectGetMinX(R), x1 = CGRectGetMaxX(R);
+    CGFloat y0 = CGRectGetMinY(R), y1 = CGRectGetMaxY(R);
+    CGFloat mx = CGRectGetMidX(R);
+    CGFloat a = (CGFloat)M_PI;
+    [p moveToPoint:CGPointMake(mx - nw, y0 + d)];
+    [p addLineToPoint:CGPointMake(mx + nw, y0 + d)];
+    [p addLineToPoint:CGPointMake(mx + nw, y0)];
+    [p addLineToPoint:CGPointMake(x1 - r, y0)];
+    [p addArcWithCenter:CGPointMake(x1 - r, y0 + r) radius:r
+            startAngle:-a / 2.0 endAngle:0.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(x1, y1 - r)];
+    [p addArcWithCenter:CGPointMake(x1 - r, y1 - r) radius:r
+            startAngle:0.0 endAngle:a / 2.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(x0 + r, y1)];
+    [p addArcWithCenter:CGPointMake(x0 + r, y1 - r) radius:r
+            startAngle:a / 2.0 endAngle:a clockwise:YES];
+    [p addLineToPoint:CGPointMake(x0, y0 + r)];
+    [p addArcWithCenter:CGPointMake(x0 + r, y0 + r) radius:r
+            startAngle:a endAngle:3.0 * a / 2.0 clockwise:YES];
+    [p addLineToPoint:CGPointMake(mx - nw, y0)];
+    [p closePath];
+    return p;
+}
+
 @interface BorderMarqueePrefListController () {
     UITableView *_bmTable;
     UIView *_bmHeader;
@@ -32,7 +62,7 @@ static UIColor *BMPreviewColor(NSInteger index) {
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.33";
+static NSString *const kBMCURRENTVersion = @"0.4.34";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -67,6 +97,10 @@ static BOOL bmChangelogPresented = NO;
     // 夜间时段：只在开启夜间熄灭后出现
     if ([key isEqual:@"BMNightStart"] || [key isEqual:@"BMNightEnd"]) {
         return [defs boolForKey:@"BMNightEnabled"];
+    }
+    // 刘海宽度：只在开了「刘海屏灯带绕行」后出现
+    if ([key isEqual:@"BMNotchWidth"]) {
+        return [defs boolForKey:@"BMNotchWrap"];
     }
     // 灵动岛的大小 / 位置微调：开关打开后才出现
     if ([key isEqual:@"BMIslandScale"] || [key isEqual:@"BMIslandOffsetX"] ||
@@ -242,7 +276,18 @@ static BOOL bmChangelogPresented = NO;
         mask.strokeColor = [UIColor whiteColor].CGColor;
         mask.lineWidth = width;
         mask.lineCap = kCALineCapRound;
-        mask.path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:22.0].CGPath;
+        id nwv = [defs objectForKey:@"BMNotchWrap"];
+        BOOL notchWrap = nwv ? [nwv boolValue] : NO;
+        if (notchWrap) {
+            CGFloat ratio = [defs objectForKey:@"BMNotchWidth"] ? [defs doubleForKey:@"BMNotchWidth"] : 38.0;
+            if (!isfinite(ratio) || ratio < 25.0) ratio = 25.0;
+            if (ratio > 60.0) ratio = 60.0;
+            CGFloat half = MIN(rect.size.width * ratio / 200.0, rect.size.width / 2.0 - 22.0 - 2.0);
+            CGFloat depth = MIN(26.0, rect.size.height * 0.34);
+            mask.path = BMPreviewNotchPath(rect, 22.0, half, depth).CGPath;
+        } else {
+            mask.path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:22.0].CGPath;
+        }
 
         CAGradientLayer *gradient = [CAGradientLayer layer];
         gradient.frame = strip.bounds;
@@ -321,6 +366,10 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.34\n"
+        @"· 新增「刘海屏灯带绕行」：灯带在刘海处下凹，绕着刘海走\n"
+        @"· 新增「刘海宽度 25–60%」，按机型调整凹口宽窄\n"
+        @"· 绕行开启时不再叠加整条下移，避免灯带被压太低\n\n"
         @"0.4.33\n"
         @"· 设置页新增「本版更新内容」入口，进入设置会自动提示一次\n"
         @"· 刘海调试：「避开刘海」开关，按屏幕实测安全区自动下移灯带\n"
