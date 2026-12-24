@@ -39,6 +39,7 @@ const char *BMAutoNotch         = "BMAutoNotch";
 const char *BMFlowScheme        = "BMFlowScheme";
 const char *BMNightDim          = "BMNightDim";
 const char *BMFullscreenHide    = "BMFullscreenHide";
+const char *BMWidthAuto          = "BMWidthAuto";
 
 @implementation BMPrefs
 

@@ -77,28 +77,21 @@ static UIColor *BMRGBColor(NSInteger r, NSInteger g, NSInteger b) {
     return [UIColor colorWithRed:rr green:gg blue:bb alpha:1.0];
 }
 
-static NSString *BMMachineModel(void) {
-    size_t len = 0;
-    sysctlbyname("hw.machine", NULL, &len, NULL, 0);
-    char *buf = (char *)malloc(len);
-    if (!buf) return BMStr("");
-    sysctlbyname("hw.machine", buf, &len, NULL, 0);
-    NSString *m = [NSString stringWithUTF8String:buf];
-    free(buf);
-    return m;
-}
-
-static BOOL BMHasDynamicIsland(NSString *model) {
-    if (!model || model.length == 0) return NO;
-    if ([model isEqualToString:BMStr("iPhone14,2")] ||
-        [model isEqualToString:BMStr("iPhone14,3")]) {
-        return YES;
+/// 读取系统真实屏幕圆角（iOS 11 起 UIScreen 上的私有属性），失败返回 fallback。
+/// 不按机型表猜：各机型物理圆角差异很大（375 宽约 39pt、390 宽约 47.3pt、
+/// 393 / 430 宽约 55pt、428 宽约 53.3pt），公式只能近似，描边环会在四角露白或溢出。
+static CGFloat BMDisplayCornerRadius(CGFloat fallback) {
+    CGFloat r = 0.0;
+    if (@available(iOS 11.0, *)) {
+        UIScreen *sc = [UIScreen mainScreen];
+        SEL sel = sel_registerName("_displayCornerRadius");
+        if (sc && [sc respondsToSelector:sel]) {
+            id v = [sc valueForKey:BMStr("_displayCornerRadius")];
+            if ([v isKindOfClass:[NSNumber class]]) r = [v doubleValue];
+        }
     }
-    const char *prefixes[] = {"iPhone15,", "iPhone16,", "iPhone17,"};
-    for (int i = 0; i < 3; i++) {
-        if ([model hasPrefix:BMStr(prefixes[i])]) return YES;
-    }
-    return NO;
+    if (!isfinite(r) || r < 8.0 || r > 80.0) return fallback;
+    return r;
 }
 
 static UIColor *BMPresetColor(NSInteger index) {
@@ -289,7 +282,34 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    // 跟随宿主尺寸：横屏旋转、分屏 / 浮窗改变窗口大小时自动铺满，不用等轮询
+    UIView *host = self.superview;
+    if (host && !CGRectEqualToRect(self.frame, host.bounds)) {
+        self.frame = host.bounds;
+        return;
+    }
     [self rebuildPath];
+}
+
+/// 灯带宽度（pt）。开启自适应时按屏宽相对 390pt 基准等比换算，
+/// 让 mini（375）到 Max（430 / 440）各机型观感粗细一致。
+- (CGFloat)currentLineWidth {
+    CGFloat width = [BMPrefs doubleKey:kBMWidth default:4.0];
+    if (!isfinite(width) || width < 1.0) width = 1.0;
+    if (width > 12.0) width = 12.0;
+    if ([BMPrefs boolKey:BMWidthAuto default:NO]) {
+        CGFloat sw = self.bounds.size.width;
+        if (!isfinite(sw) || sw < 200.0) sw = self.window ? self.window.bounds.size.width : 390.0;
+        if (isfinite(sw) && sw > 200.0) {
+            CGFloat f = sw / 390.0;
+            if (f < 0.85) f = 0.85;
+            if (f > 1.15) f = 1.15;
+            width *= f;
+            if (width < 1.0) width = 1.0;
+            if (width > 12.0) width = 12.0;
+        }
+    }
+    return width;
 }
 
 - (CGFloat)currentEdgeInset {
@@ -299,13 +319,28 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return inset;
 }
 
+/// 实测顶部安全区：刘海机型 47、灵动岛机型 59、无刘海机型 20（全屏 / 无状态栏场景为 0）。
+/// 用系统实测值代替机型白名单，新机型不需要再补型号。
+- (CGFloat)measuredTopSafeArea {
+    UIWindow *w = self.window;
+    if (!w) {
+        for (UIWindow *cand in [UIApplication sharedApplication].windows) {
+            if (!cand.hidden) { w = cand; break; }
+        }
+    }
+    if (!w) return 0.0;
+    CGFloat t = w.safeAreaInsets.top;
+    if (!isfinite(t) || t < 0.0 || t > 120.0) return 0.0;
+    return t;
+}
+
 - (CGFloat)currentTopInset {
     CGFloat top = [BMPrefs doubleKey:BMTopInset default:0.0];
-    if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:YES]) {
-        if (BMHasDynamicIsland(BMMachineModel())) top = 12.0;
+    if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:NO]) {
+        top = [self measuredTopSafeArea];
     }
-    if (top < 0.0) top = 0.0;
-    if (top > 40.0) top = 40.0;
+    if (!isfinite(top) || top < 0.0) top = 0.0;
+    if (top > 80.0) top = 80.0;
     return top;
 }
 
@@ -332,7 +367,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 - (CGRect)computeLayoutRectWithRadius:(CGFloat *)radiusOut width:(CGFloat *)widthOut {
     CGRect b = self.bounds;
-    CGFloat width = [BMPrefs doubleKey:kBMWidth default:4.0];
+    CGFloat width = [self currentLineWidth];
     if (width < 1.0) width = 1.0;
     if (width > 12.0) width = 12.0;
 
@@ -349,8 +384,22 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                                center.y - rect.size.height / 2.0);
     CGFloat minSide = MIN(rect.size.width, rect.size.height);
     CGFloat fixedRadius = [self currentCornerRadius];
-    CGFloat radius = fixedRadius > 0.0 ? fixedRadius : MAX(12.0, minSide * 0.115 * s);
+    CGFloat radius = 0.0;
+    if (fixedRadius > 0.0) {
+        radius = fixedRadius;
+    } else {
+        CGFloat screenR = BMDisplayCornerRadius(0.0);
+        if (screenR > 0.0) {
+            // 描边中心线已相对屏幕边缘内缩 inset，内缩矩形的圆角要同比减掉这段距离，再随整体缩放
+            radius = (screenR - inset) * s;
+        } else {
+            radius = minSide * 0.115 * s;
+        }
+        if (radius < 12.0) radius = 12.0;
+    }
+    // 硬约束：2r 不得大于短边，否则 CGPathAddRoundedRect 在真机会断言崩溃
     radius = MIN(radius, minSide / 2.0);
+    if (!isfinite(radius) || radius < 0.0) radius = 0.0;
 
     if (radiusOut) *radiusOut = radius;
     if (widthOut) *widthOut = width;
@@ -430,7 +479,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 /// 近似周长（用于把滚动一圈归一化到速度档位 / 流星单珠间隙）
 - (CGFloat)perimeter {
     CGRect b = self.bounds;
-    CGFloat width = [BMPrefs doubleKey:kBMWidth default:4.0];
+    CGFloat width = [self currentLineWidth];
     if (width < 1.0) width = 1.0;
     if (width > 12.0) width = 12.0;
     CGFloat inset = [self currentEdgeInset] + width / 2.0;
@@ -438,7 +487,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat s = [self currentScale];
     CGFloat w = MAX(0, (b.size.width - inset * 2.0) * s);
     CGFloat h = MAX(0, (b.size.height - inset * 2.0 - top) * s);
-    CGFloat r = MAX(12.0, MIN(w, h) * 0.115);
+    // 与 computeLayoutRect 保持同一套圆角来源，否则速度归一化会偏
+    CGFloat screenR = BMDisplayCornerRadius(0.0);
+    CGFloat r = screenR > 0.0 ? (screenR - inset) * s : MIN(w, h) * 0.115;
+    if (r < 12.0) r = 12.0;
+    r = MIN(r, MIN(w, h) / 2.0);
+    if (!isfinite(r) || r < 0.0) r = 0.0;
     return 2.0 * (w + h) - 8.0 * r + 2.0 * (CGFloat)M_PI * r;
 }
 
@@ -456,7 +510,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (BOOL)configChanged {
-    CGFloat width = [BMPrefs doubleKey:kBMWidth default:4.0];
+    CGFloat width = [self currentLineWidth];
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
     NSInteger mode = [BMPrefs intKey:kBMMode default:0];
     NSInteger color = [BMPrefs intKey:kBMColor default:0];
@@ -505,7 +559,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (void)reloadConfig {
-    CGFloat width = [BMPrefs doubleKey:kBMWidth default:4.0];
+    CGFloat width = [self currentLineWidth];
     if (width < 1.0) width = 1.0;
     if (width > 12.0) width = 12.0;
     CGFloat speed = [BMPrefs doubleKey:kBMSpeed default:0.5];
