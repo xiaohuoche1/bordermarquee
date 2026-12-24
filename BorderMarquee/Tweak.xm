@@ -337,7 +337,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 - (CGFloat)currentTopInset {
     CGFloat top = [BMPrefs doubleKey:BMTopInset default:0.0];
     if (top <= 0.0 && [BMPrefs boolKey:BMAutoNotch default:NO]) {
-        top = [self measuredTopSafeArea];
+        // 实测安全区是状态栏高度（刘海 47 / 灵动岛 59），整段压下去太多；
+        // 乘 0.66 得到「刚好看不见刘海凹口」的下移量（47 → 31，59 → 39）
+        top = [self measuredTopSafeArea] * 0.66;
     }
     if (!isfinite(top) || top < 0.0) top = 0.0;
     if (top > 80.0) top = 80.0;

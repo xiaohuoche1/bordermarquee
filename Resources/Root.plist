@@ -202,7 +202,8 @@
 			<key>label</key>
 			<string>形状与速度</string>
 			<key>footerText</key>
-			<string>速度只影响会流动的灯效；圆角填 0 表示跟随屏幕真实曲率。</string>
+			<string>速度只影响会流动的灯效；圆角填 0 表示跟随屏幕真实曲率。
+刘海屏若灯带压到刘海上：打开「避开刘海」按实测安全区自动下移，或用「顶部下移」手动指定（手动值优先于开关）。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -237,6 +238,36 @@
 			<real>0.0</real>
 			<key>max</key>
 			<real>60.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>key</key>
+			<string>BMAutoNotch</string>
+			<key>label</key>
+			<string>避开刘海 / 灵动岛</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>key</key>
+			<string>BMTopInset</string>
+			<key>label</key>
+			<string>顶部下移 0–80pt</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>80.0</real>
 			<key>showValue</key>
 			<true/>
 		</dict>
@@ -540,7 +571,7 @@
 			<key>label</key>
 			<string>关于</string>
 			<key>footerText</key>
-			<string>季伯灯 · 0.4.32 · 适配 iOS 15.0 – 17.3.1</string>
+			<string>季伯灯 · 0.4.33 · 适配 iOS 15.0 – 17.3.1</string>
 		</dict>
 		<dict>
 			<key>cell</key>
