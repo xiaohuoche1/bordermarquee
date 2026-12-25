@@ -1342,6 +1342,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat _batteryLevel;
     CFAbsoluteTime _notifyUntil;
     int _lockToken;
+    // 季伯快捷联动：环展开时亮一圈（1.3.90 起，com.jiboteng.quick 发 Darwin 通知）
+    int _jqFlashToken;
+    uint64_t _jqFlashState;
+    int _jqFlashOffToken;
+    uint64_t _jqFlashOffState;
     BOOL _lastBannerSeen;
     NSUInteger _diagTicks;
     CFAbsoluteTime _lastDiagAt;
@@ -1373,6 +1378,18 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     _lastTestState = 0;
     if (notify_register_check("com.jiboteng.bordermarquee.test", &_testNotifyToken) == NOTIFY_STATUS_OK) {
         notify_get_state(_testNotifyToken, &_lastTestState);
+    }
+    // 季伯快捷（JiboQuick）联动：短柄环展开 → 亮一圈；收起 → 立刻灭。
+    // 只用 state 变化判定，不注册回调，和上面测试通道同一套做法。
+    _jqFlashToken = 0;
+    _jqFlashState = 0;
+    if (notify_register_check("com.jiboteng.bordermarquee.flash", &_jqFlashToken) == NOTIFY_STATUS_OK) {
+        notify_get_state(_jqFlashToken, &_jqFlashState);
+    }
+    _jqFlashOffToken = 0;
+    _jqFlashOffState = 0;
+    if (notify_register_check("com.jiboteng.bordermarquee.flash.off", &_jqFlashOffToken) == NOTIFY_STATUS_OK) {
+        notify_get_state(_jqFlashOffToken, &_jqFlashOffState);
     }
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
@@ -1664,6 +1681,23 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             }
         }
     }
+    // 季伯快捷联动：收到"亮"就亮一圈，收到"灭"就立刻收
+    if (_jqFlashToken != 0) {
+        uint64_t st = 0;
+        if (notify_get_state(_jqFlashToken, &st) == NOTIFY_STATUS_OK && st != _jqFlashState) {
+            _jqFlashState = st;
+            [self flashForSeconds:1.0];
+            bannerNow = NO;
+        }
+    }
+    if (_jqFlashOffToken != 0) {
+        uint64_t st = 0;
+        if (notify_get_state(_jqFlashOffToken, &st) == NOTIFY_STATUS_OK && st != _jqFlashOffState) {
+            _jqFlashOffState = st;
+            _notifyUntil = 0;
+            _prefsDirty = YES;      // 下一轮渲染立刻按"未点亮"重画
+        }
+    }
     if (bannerNow && !_lastBannerSeen) {
         [self flashForNotification];
     }
@@ -1677,6 +1711,14 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
     [self evaluateVisibility];
     [self publishStatusWithWindow:win];
+}
+
+- (void)flashForSeconds:(double)seconds {
+    if (seconds < 0.3) seconds = 0.3;
+    if (seconds > 15.0) seconds = 15.0;
+    _notifyUntil = CFAbsoluteTimeGetCurrent() + seconds;
+    _prefsDirty = YES;
+    [self evaluateVisibility];
 }
 
 - (void)flashForNotification {
@@ -1870,13 +1912,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.38 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.39 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.38") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.39") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];

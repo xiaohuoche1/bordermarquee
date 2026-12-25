@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.38";
+static NSString *const kBMCURRENTVersion = @"0.4.39";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,7 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.39 与季伯快捷联动：那边短柄面板展开时，这里亮一圈，收起即灭。\n"
         @"0.4.38\n"
         @"· 修复灯带挂到系统辅助窗口（触控可视化窗，层级 1e12）导致「开了看不见」\n"
         @"· 挂载窗口现在只挑真正的界面窗口，异常层级/辅助窗口一律跳过\n\n"
