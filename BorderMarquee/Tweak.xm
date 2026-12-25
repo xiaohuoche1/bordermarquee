@@ -1348,6 +1348,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CFAbsoluteTime _lastPublishAt;
 }
 - (NSArray<UIWindow *> *)allWindows;
+- (BOOL)isOverlayHostCandidate:(UIWindow *)w;
 - (UIWindow *)topWindow;
 - (void)bmDiag:(NSString *)msg;
 @end
@@ -1396,13 +1397,39 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [[NSRunLoop mainRunLoop] addTimer:_pollTimer forMode:NSRunLoopCommonModes];
 }
 
+/// 只允许挂载到「承载界面」的窗口：排除触控可视化、文本特效这类
+/// 层级极高的系统辅助窗（如 iOS 17 的 _LNSceneTouchVisualizerWindow，
+/// windowLevel 达 1e12），挂上去灯带就在看不见的地方，表现为「开了没反应」。
+- (BOOL)isOverlayHostCandidate:(UIWindow *)w {
+    if (!w || w.hidden) return NO;
+    if (!isfinite(w.alpha) || w.alpha <= 0.01) return NO;
+    if (!isfinite(w.windowLevel)) return NO;
+    if (w.windowLevel > 10000.0) return NO;
+    if (w.windowLevel < -1.0) return NO;
+    NSString *cls = NSStringFromClass([w class]);
+    if (!cls) return NO;
+    if ([cls containsString:BMStr("TouchVisualizer")]) return NO;
+    if ([cls containsString:BMStr("TextEffects")]) return NO;
+    if ([cls containsString:BMStr("Keyboard")]) return NO;
+    if (CGRectGetWidth(w.bounds) < 1.0 || CGRectGetHeight(w.bounds) < 1.0) return NO;
+    return YES;
+}
+
 - (UIWindow *)topWindow {
     // 汇总 UIApplication.windows 与各 UIWindowScene.windows：iOS 17 上后者更可靠
+    NSArray<UIWindow *> *all = [self allWindows];
     UIWindow *win = nil;
-    for (UIWindow *w in [self allWindows]) {
+    for (UIWindow *w in all) {
+        if (![self isOverlayHostCandidate:w]) continue;
+        if (win == nil || w.windowLevel >= win.windowLevel) win = w;
+    }
+    if (win) return win;
+
+    // 全部被过滤时退一步：取层级最低的可见窗口，至少不会落到 1e12 的辅助窗上
+    for (UIWindow *w in all) {
         if (w.hidden) continue;
         if (!isfinite(w.alpha) || w.alpha <= 0.01) continue;
-        if (win == nil || w.windowLevel >= win.windowLevel) win = w;
+        if (win == nil || w.windowLevel < win.windowLevel) win = w;
     }
     // 没有可见窗口时返回 nil，由 poll 兜底判定为未就绪
     return win;
@@ -1843,13 +1870,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.37 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.38 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.37") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.38") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];

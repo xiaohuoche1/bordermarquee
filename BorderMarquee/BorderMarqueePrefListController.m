@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.37";
+static NSString *const kBMCURRENTVersion = @"0.4.38";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,9 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.38\n"
+        @"· 修复灯带挂到系统辅助窗口（触控可视化窗，层级 1e12）导致「开了看不见」\n"
+        @"· 挂载窗口现在只挑真正的界面窗口，异常层级/辅助窗口一律跳过\n\n"
         @"0.4.37\n"
         @"· 新增「运行自检」：设置页里点开就能看清插件有没有真的跑起来\n"
         @"· 自检会列出 dylib 落在哪个目录、包是哪种架构、SpringBoard 是否已加载、窗口数与日志末尾\n"
