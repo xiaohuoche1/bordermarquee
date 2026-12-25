@@ -1345,6 +1345,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _lastBannerSeen;
     NSUInteger _diagTicks;
     CFAbsoluteTime _lastDiagAt;
+    CFAbsoluteTime _lastPublishAt;
 }
 - (NSArray<UIWindow *> *)allWindows;
 - (UIWindow *)topWindow;
@@ -1576,6 +1577,25 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return (hour >= start || hour < end);
 }
 
+/// 把运行状态写进偏好域，供设置页自检面板读取（限流 5 秒）
+- (void)publishStatusWithWindow:(UIWindow *)win {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (_lastPublishAt > 0.0 && now - _lastPublishAt < 5.0) return;
+    _lastPublishAt = now;
+
+    NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
+    if (!d) return;
+    [d setDouble:now forKey:BMStr("BMBeat")];
+    [d setInteger:(NSInteger)[self allWindows].count forKey:BMStr("BMWinCount")];
+    [d setObject:(win ? NSStringFromClass([win class]) : BMStr("-")) forKey:BMStr("BMWinClass")];
+    [d setBool:[BMPrefs boolKey:kBMEnabled default:YES] forKey:BMStr("BMEnabledNow")];
+    [d setBool:_inForegroundApp forKey:BMStr("BMFGNow")];
+    [d setBool:_isLockScreen forKey:BMStr("BMLockNow")];
+    [d setBool:(_borderView != nil) forKey:BMStr("BMAttached")];
+    [d setDouble:(win ? win.windowLevel : -1.0) forKey:BMStr("BMWinLevel")];
+    [d synchronize];
+}
+
 /// 启动后的前若干条状态日志：用于判断「没注入 / 没窗口 / 被条件藏起来」
 - (void)bmDiag:(NSString *)msg {
     if (_diagTicks >= 14) return;
@@ -1591,6 +1611,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     // SpringBoard 尚未就绪 / 无可见窗口：不附着、不触碰任何私有对象
     if (!win) {
         [self bmDiag:BMStr("no visible window")];
+        [self publishStatusWithWindow:nil];
         [self detachOverlay];
         return;
     }
@@ -1628,6 +1649,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                    (unsigned long)[self allWindows].count]];
 
     [self evaluateVisibility];
+    [self publishStatusWithWindow:win];
 }
 
 - (void)flashForNotification {
@@ -1821,7 +1843,17 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.36 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.37 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        {
+            NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
+            NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
+            [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
+            [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
+            [ld setObject:BMStr("0.4.37") forKey:BMStr("BMLoadVersion")];
+            [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
+            [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
+            [ld synchronize];
+        }
         [[BMManager shared] start];
         %init;
     }

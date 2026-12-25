@@ -61,10 +61,12 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 - (void)rebuildPreview;
 - (void)openRepo;
 - (void)bm_openURLList:(NSArray<NSString *> *)urls index:(NSUInteger)index;
+- (void)showSelfCheck;
+- (void)closeSelfCheckPanel;
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.36";
+static NSString *const kBMCURRENTVersion = @"0.4.37";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -369,6 +371,10 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.37\n"
+        @"· 新增「运行自检」：设置页里点开就能看清插件有没有真的跑起来\n"
+        @"· 自检会列出 dylib 落在哪个目录、包是哪种架构、SpringBoard 是否已加载、窗口数与日志末尾\n"
+        @"· 排查不生效不再需要终端敲命令，结论直接写在面板里\n\n"
         @"0.4.36\n"
         @"· 新增启动自检日志，方便排查个别机型/系统上不生效的问题\n"
         @"· 窗口枚举补上场景窗口，改善 iOS 17 上的灯带挂载\n\n"
@@ -629,6 +635,212 @@ static BOOL BMPostTestNotify(void) {
                                                        preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark - 运行自检
+
+static NSString *BMSelfMark(BOOL ok) { return ok ? @"✔" : @"✘"; }
+
+/// 读 Mach-O 头部判断切片（只读前 8 字节，Prefs 进程也安全）
+static NSString *BMSelfArch(NSString *path) {
+    NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!h) return @"无法读取";
+    NSData *head = [h readDataOfLength:8];
+    [h closeFile];
+    if (head.length < 8) return @"读取失败";
+    const uint8_t *p = head.bytes;
+    uint32_t be = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+    if (be == 0xcafebabeu) {
+        uint32_t n = ((uint32_t)p[4] << 24) | ((uint32_t)p[5] << 16) | ((uint32_t)p[6] << 8) | (uint32_t)p[7];
+        return [NSString stringWithFormat:@"双切片 fat（%u 个架构）", (unsigned)n];
+    }
+    uint32_t le = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    if (le == 0xfeedfacfu) {
+        uint32_t cpu = (uint32_t)p[4] | ((uint32_t)p[5] << 8) | ((uint32_t)p[6] << 16) | ((uint32_t)p[7] << 24);
+        if (cpu == 0x0100000cu) return @"单切片 arm64";
+        if (cpu == 0x8100000cu) return @"单切片 arm64e";
+        return [NSString stringWithFormat:@"单切片 cpu=0x%x", cpu];
+    }
+    return @"未知格式";
+}
+
+- (NSString *)bm_selfCheckText {
+    NSString *rootlessP = @"/var/jb/Library/MobileSubstrate/DynamicLibraries/BorderMarquee.dylib";
+    NSString *roothideP = @"/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries/BorderMarquee.dylib";
+    NSString *realRootP = @"/Library/MobileSubstrate/DynamicLibraries/BorderMarquee.dylib";
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    BOOL hasJB  = [fm fileExistsAtPath:@"/var/jb"];
+    BOOL hasRL  = [fm fileExistsAtPath:rootlessP];
+    BOOL hasRH  = [fm fileExistsAtPath:roothideP];
+    BOOL hasRR  = [fm fileExistsAtPath:realRootP];
+
+    NSUserDefaults *d = BMPrefsSuite();
+    [d synchronize];
+    double beat     = [d doubleForKey:@"BMBeat"];
+    double loadTime = [d doubleForKey:@"BMLoadTime"];
+    NSInteger pid   = [d integerForKey:@"BMLoadPID"];
+    NSInteger loads = [d integerForKey:@"BMLoadCount"];
+    NSString *sbVer = [d stringForKey:@"BMLoadVersion"];
+    NSInteger wins  = [d integerForKey:@"BMWinCount"];
+    NSString *winCls= [d stringForKey:@"BMWinClass"];
+    double winLvl   = [d doubleForKey:@"BMWinLevel"];
+    BOOL attached   = [d boolForKey:@"BMAttached"];
+    id enObj        = [d objectForKey:@"BMEnabledNow"];
+    BOOL enabledNow = enObj ? [d boolForKey:@"BMEnabledNow"] : NO;
+    double age      = (beat > 0.0) ? (CFAbsoluteTimeGetCurrent() - beat) : -1.0;
+    BOOL loaded     = (age >= 0.0 && age < 20.0);
+
+    NSString *logPath = @"/var/mobile/Library/BorderMarquee/debug.log";
+    BOOL hasLog = [fm fileExistsAtPath:logPath];
+    NSString *tail = @"（无日志文件）";
+    if (hasLog) {
+        NSString *all = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil];
+        NSArray *lines = [all componentsSeparatedByString:@"\n"];
+        NSMutableArray *pick = [NSMutableArray array];
+        for (NSString *l in lines) if (l.length) [pick addObject:l];
+        NSUInteger n = pick.count;
+        NSUInteger from = n > 8 ? n - 8 : 0;
+        tail = [[pick subarrayWithRange:NSMakeRange(from, n - from)] componentsJoinedByString:@"\n"];
+        if (!tail.length) tail = @"（日志为空）";
+    }
+
+    NSString *verdict;
+    if (loaded) {
+        if (attached)
+            verdict = @"插件已在 SpringBoard 里运行，并且灯带已挂到窗口上。\n如果屏幕还是不亮：检查「启用插件」是否打开、是不是处在全屏 App（全屏隐藏开着）、有没有落在夜间熄灭时段。";
+        else
+            verdict = @"插件已在 SpringBoard 里运行，但还没挂上灯带窗口。\n一般是刚重启还没进桌面，或当前界面拿不到可用窗口；回到桌面等 2 秒再看一次。";
+    } else {
+        if (hasRR && !hasRL && !hasRH)
+            verdict = @"文件落在真实根 /Library —— 这是隐根包被装进了无根越狱，注入器只会读 /var/jb，所以永远不会加载。\n处理：卸载后改装有根（rootless）包。";
+        else if (hasRL)
+            verdict = @"文件落点正确（/var/jb），但 SpringBoard 没有上报心跳 —— 说明注入器没有把本插件注进 SpringBoard。\n处理：先注销（respring）一次再看；仍然没有心跳，说明这套越狱没在给 SpringBoard 注入，与插件本身无关。";
+        else if (hasRH)
+            verdict = @"文件在隐根目录（tweaksupport）—— 这是隐根环境。\n处理：改装有隐根（roothide）包。";
+        else
+            verdict = @"三个位置都没有 dylib —— 包没有真正装到系统里（可能安装失败或被卸载）。\n处理：重新安装一次再回来看这里。";
+    }
+
+    NSString *arch = hasRL ? BMSelfArch(rootlessP) : (hasRH ? BMSelfArch(roothideP) : (hasRR ? BMSelfArch(realRootP) : @"—"));
+    NSString *loadAgo = @"—";
+    if (loadTime > 0.0) {
+        double ago = CFAbsoluteTimeGetCurrent() - loadTime;
+        if (ago < 3600.0) loadAgo = [NSString stringWithFormat:@"%.0f 秒前", ago];
+        else loadAgo = [NSString stringWithFormat:@"%.0f 分钟前", ago / 60.0];
+    }
+
+    NSMutableString *t = [NSMutableString string];
+    [t appendFormat:@"设置页版本 %@\n\n", kBMCURRENTVersion];
+    [t appendString:@"【文件落点】\n"];
+    [t appendFormat:@"%@ /var/jb/…/BorderMarquee.dylib（无根）\n", BMSelfMark(hasRL)];
+    [t appendFormat:@"%@ tweaksupport/…/BorderMarquee.dylib（隐根）\n", BMSelfMark(hasRH)];
+    [t appendFormat:@"%@ /Library/…/BorderMarquee.dylib（真实根，属错装）\n", BMSelfMark(hasRR)];
+    [t appendFormat:@"%@ /var/jb 目录存在\n", BMSelfMark(hasJB)];
+    [t appendFormat:@"实际包架构：%@\n\n", arch];
+
+    [t appendString:@"【SpringBoard 侧】\n"];
+    [t appendFormat:@"心跳：%@\n", loaded ? [NSString stringWithFormat:@"✔ 正常（%.0f 秒前）", age] : (age < 0 ? @"✘ 从未上报" : [NSString stringWithFormat:@"✘ 已停（%.0f 秒前）", age])];
+    [t appendFormat:@"加载次数：%ld 次，最近一次 %@\n", (long)loads, loadAgo];
+    [t appendFormat:@"进程 PID：%ld，上报版本：%@\n", (long)pid, sbVer ?: @"—"];
+    [t appendFormat:@"窗口数：%ld，顶层：%@（level %.0f）\n", (long)wins, winCls ?: @"—", winLvl];
+    [t appendFormat:@"灯带已挂载：%@，开关读数：%@\n\n", BMSelfMark(attached), enObj ? (enabledNow ? @"开" : @"关") : @"—"];
+
+    [t appendFormat:@"【日志末尾】%@\n%@\n\n", hasLog ? logPath : @"（文件不存在）", tail];
+    [t appendString:@"【结论】\n"];
+    [t appendString:verdict];
+    return t;
+}
+
+- (void)showSelfCheck {
+    NSString *text = [self bm_selfCheckText];
+
+    UIViewController *vc = [[UIViewController alloc] init];
+    vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+
+    UIControl *backdrop = [[UIControl alloc] initWithFrame:vc.view.bounds];
+    backdrop.backgroundColor = [UIColor clearColor];
+    [backdrop addTarget:self action:@selector(closeSelfCheckPanel)
+       forControlEvents:UIControlEventTouchUpInside];
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [vc.view addSubview:backdrop];
+
+    UIView *card = [[UIView alloc] init];
+    card.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    card.layer.cornerRadius = 16.0;
+    card.layer.masksToBounds = YES;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [vc.view addSubview:card];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"运行自检";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:title];
+
+    UITextView *body = [[UITextView alloc] init];
+    body.text = text;
+    body.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    body.textColor = [UIColor labelColor];
+    body.backgroundColor = [UIColor clearColor];
+    body.editable = NO;
+    body.scrollEnabled = YES;
+    body.alwaysBounceVertical = YES;
+    body.textContainerInset = UIEdgeInsetsMake(4.0, 2.0, 4.0, 2.0);
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:body];
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    [copy setTitle:@"复制" forState:UIControlStateNormal];
+    copy.titleLabel.font = [UIFont systemFontOfSize:15];
+    [copy addTarget:self action:@selector(copySelfCheck:) forControlEvents:UIControlEventTouchUpInside];
+    copy.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:copy];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:15];
+    [close addTarget:self action:@selector(closeSelfCheckPanel) forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:close];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:330.0],
+
+        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+
+        [body.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:10.0],
+        [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12.0],
+        [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
+        [body.heightAnchor constraintEqualToConstant:400.0],
+
+        [copy.topAnchor constraintEqualToAnchor:body.bottomAnchor constant:6.0],
+        [copy.centerXAnchor constraintEqualToAnchor:card.centerXAnchor constant:-44.0],
+        [copy.heightAnchor constraintEqualToConstant:40.0],
+
+        [close.topAnchor constraintEqualToAnchor:body.bottomAnchor constant:6.0],
+        [close.centerXAnchor constraintEqualToAnchor:card.centerXAnchor constant:44.0],
+        [close.heightAnchor constraintEqualToConstant:40.0],
+
+        [card.bottomAnchor constraintEqualToAnchor:close.bottomAnchor constant:10.0],
+    ]];
+
+    [body setContentOffset:CGPointZero animated:NO];
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)copySelfCheck:(id)sender {
+    [UIPasteboard generalPasteboard].string = [self bm_selfCheckText];
+}
+
+- (void)closeSelfCheckPanel {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end
