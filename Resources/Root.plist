@@ -52,6 +52,9 @@
 				<string>七彩爆闪</string>
 				<string>七彩渐变</string>
 				<string>七彩追光流星</string>
+				<string>环绕跑马灯</string>
+				<string>双向对流</string>
+				<string>乒乓往返</string>
 			</array>
 			<key>validValues</key>
 			<array>
@@ -68,6 +71,9 @@
 				<integer>10</integer>
 				<integer>11</integer>
 				<integer>12</integer>
+				<integer>13</integer>
+				<integer>14</integer>
+				<integer>15</integer>
 			</array>
 		</dict>
 		<dict>
@@ -600,7 +606,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>季伯灯 · 0.4.34 · 适配 iOS 15.0 – 17.3.1</string>
+			<string>季伯灯 · 0.4.35 · 适配 iOS 15.0 – 17.3.1</string>
 			<key>label</key>
 			<string>关于</string>
 		</dict>
@@ -635,6 +641,14 @@
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>加入 QQ 交流群 · 934601686</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>openRepo</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>添加作者源</string>
 		</dict>
 	</array>
 </dict>

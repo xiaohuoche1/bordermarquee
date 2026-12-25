@@ -919,6 +919,29 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             _strokeLayer.shadowOpacity = 0.85;
             _strokeLayer.shadowRadius = _cachedWidth * 2.2;
             break;
+        case 13: // 环绕跑马灯：一条长光带贴着边缘绕圈
+            _strokeLayer.shadowOpacity = 0.85;
+            _strokeLayer.shadowRadius = _cachedWidth * 2.0;
+            break;
+        case 14: { // 双向对流：两条光带沿同一圈反向跑
+            _strokeLayer2.hidden = NO;
+            NSArray<UIColor *> *p14 = BMFlowPalette(_cachedFlowScheme);
+            UIColor *c14a = p14.count > 0 ? p14[0] : color;
+            UIColor *c14b = p14.count > 1 ? p14[1] : c14a;
+            _strokeLayer.strokeColor = c14a.CGColor;
+            _strokeLayer.shadowColor = c14a.CGColor;
+            _strokeLayer.shadowOpacity = 0.85;
+            _strokeLayer.shadowRadius = _cachedWidth * 2.0;
+            _strokeLayer2.strokeColor = c14b.CGColor;
+            _strokeLayer2.shadowColor = c14b.CGColor;
+            _strokeLayer2.shadowOpacity = 0.85;
+            _strokeLayer2.shadowRadius = _cachedWidth * 2.0;
+            break;
+        }
+        case 15: // 乒乓往返：光带跑到末端折返
+            _strokeLayer.shadowOpacity = 0.8;
+            _strokeLayer.shadowRadius = _cachedWidth * 1.9;
+            break;
         case 11: // 七彩渐变：连续灯管 + 七色缓慢流转
             _strokeLayer.lineWidth = _cachedWidth + 1.0;
             _strokeLayer.shadowOpacity = 0.7;
@@ -942,6 +965,15 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         // 屏幕流水：左右各一条独立灯条，在顶部中心相接，条长由灯条长短控制
         CGFloat perimeter = [self perimeter];
         CGFloat bead = _cachedBeadSize * 10.0;
+        CGFloat gap = MAX(2.0, perimeter - bead);
+        layer.lineDashPattern = @[ @(bead), @(gap) ];
+    } else if (_cachedMode == 13 || _cachedMode == 14 || _cachedMode == 15) {
+        // 环绕跑马灯 / 双向对流 / 乒乓往返：一条长光带，长度按周长比例取
+        CGFloat perimeter = [self perimeter];
+        CGFloat ratio = 0.22;
+        if (_cachedMode == 14) ratio = 0.16;
+        if (_cachedMode == 15) ratio = 0.18;
+        CGFloat bead = MAX(8.0, perimeter * ratio);
         CGFloat gap = MAX(2.0, perimeter - bead);
         layer.lineDashPattern = @[ @(bead), @(gap) ];
     } else if (_cachedMode == 3 || _cachedMode == 4 || _cachedMode == 5 ||
@@ -1056,6 +1088,48 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                 [sl addAnimation:hue forKey:BMStr("hueCycle")];
             }
         }
+    }
+
+    if (m == 13) {
+        // 环绕跑马灯：长光带沿边框匀速跑一整圈
+        CABasicAnimation *run = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+        run.fromValue = @(0.0);
+        run.toValue = @(_cachedDirection == 1 ? perimeter : -perimeter);
+        run.duration = scrollDuration;
+        run.repeatCount = HUGE_VALF;
+        run.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        run.removedOnCompletion = NO;
+        [_strokeLayer addAnimation:run forKey:BMStr("run")];
+    } else if (m == 14) {
+        // 双向对流：两股反向等速，绕圈碰头后继续
+        CABasicAnimation *fwd = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+        fwd.fromValue = @(0.0);
+        fwd.toValue = @(-perimeter);
+        fwd.duration = scrollDuration;
+        fwd.repeatCount = HUGE_VALF;
+        fwd.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        fwd.removedOnCompletion = NO;
+        [_strokeLayer addAnimation:fwd forKey:BMStr("flowA")];
+
+        CABasicAnimation *bwd = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+        bwd.fromValue = @(0.0);
+        bwd.toValue = @(perimeter);
+        bwd.duration = scrollDuration;
+        bwd.repeatCount = HUGE_VALF;
+        bwd.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        bwd.removedOnCompletion = NO;
+        [_strokeLayer2 addAnimation:bwd forKey:BMStr("flowB")];
+    } else if (m == 15) {
+        // 乒乓往返：跑到路径末端自动折返
+        CABasicAnimation *ping = [CABasicAnimation animationWithKeyPath:BMStr("lineDashPhase")];
+        ping.fromValue = @(0.0);
+        ping.toValue = @(-perimeter);
+        ping.duration = scrollDuration * 0.5;
+        ping.repeatCount = HUGE_VALF;
+        ping.autoreverses = YES;
+        ping.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        ping.removedOnCompletion = NO;
+        [_strokeLayer addAnimation:ping forKey:BMStr("pingpong")];
     }
 
     if (m == 1) {

@@ -7,7 +7,7 @@ extern const char *kBMSuiteName;
 
 /// 启用插件（bool）
 extern const char *kBMEnabled;
-/// 灯光模式（int）：0 彩色渐变 / 1 呼吸 / 2 流星 / 3 霓虹 / 4 氛围 / 5 爆闪 / 6 流水 / 7 屏幕流水灯 / 8 静止 / 9 七彩呼吸 / 10 七彩爆闪 / 11 七彩渐变 / 12 七彩追光流星
+/// 灯光模式（int）：0 彩色渐变 / 1 呼吸 / 2 流星 / 3 霓虹 / 4 氛围 / 5 爆闪 / 6 流水 / 7 屏幕流水灯 / 8 静止 / 9 七彩呼吸 / 10 七彩爆闪 / 11 七彩渐变 / 12 七彩追光流星 / 13 环绕跑马灯 / 14 双向对流 / 15 乒乓往返
 extern const char *kBMMode;
 /// 灯带宽度（double，pt，1.0 – 12.0）
 extern const char *kBMWidth;

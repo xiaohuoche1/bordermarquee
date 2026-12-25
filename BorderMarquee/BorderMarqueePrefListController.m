@@ -59,10 +59,12 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
     UIView *_bmHeader;
 }
 - (void)rebuildPreview;
+- (void)openRepo;
+- (void)bm_openURLList:(NSArray<NSString *> *)urls index:(NSUInteger)index;
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.34";
+static NSString *const kBMCURRENTVersion = @"0.4.35";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -83,7 +85,8 @@ static BOOL bmChangelogPresented = NO;
     NSInteger mode = [defs integerForKey:@"BMMode"];
     // 单色类模式：呼吸 / 流星 / 霓虹 / 氛围 / 爆闪 / 静止
     BOOL singleColor = (mode == 1 || mode == 2 || mode == 3 || mode == 4 ||
-                        mode == 5 || mode == 8);
+                        mode == 5 || mode == 8 ||
+                        mode == 13 || mode == 14 || mode == 15);
 
     if ([key isEqual:@"BMColor"]) return singleColor;
     if ([key isEqual:@"BMGradRainbow"]) return (mode == 0);
@@ -366,6 +369,9 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.35\n"
+        @"· 新增 3 种沿屏绕行的灯效：环绕跑马灯、双向对流、乒乓往返\n"
+        @"· 关于组新增「添加作者源」，点一下直接跳 Sileo 添加源\n\n"
         @"0.4.34\n"
         @"· 新增「刘海屏灯带绕行」：灯带在刘海处下凹，绕着刘海走\n"
         @"· 新增「刘海宽度 25–60%」，按机型调整凹口宽窄\n"
@@ -555,6 +561,30 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)closeSponsorPanel {
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+/// 添加作者源：优先 Sileo，其次 Zebra，最后退回网页
+- (void)openRepo {
+    NSString *repo = @"https://xiaohuoche1.github.io/jibo-repo/";
+    NSArray<NSString *> *candidates = @[
+        [NSString stringWithFormat:@"sileo://source/%@", repo],
+        [NSString stringWithFormat:@"zbra://sources/add/%@", repo],
+        repo
+    ];
+    [self bm_openURLList:candidates index:0];
+}
+
+/// 依次尝试候选 URL，前一个打不开就试下一个
+- (void)bm_openURLList:(NSArray<NSString *> *)urls index:(NSUInteger)index {
+    if (index >= urls.count) return;
+    NSURL *u = [NSURL URLWithString:urls[index]];
+    if (!u) {
+        [self bm_openURLList:urls index:index + 1];
+        return;
+    }
+    [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
+        if (!ok) [self bm_openURLList:urls index:index + 1];
+    }];
 }
 
 /// 加入 QQ 群：优先群名片深链，失败退回网页
