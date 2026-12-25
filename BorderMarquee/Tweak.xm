@@ -1343,7 +1343,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CFAbsoluteTime _notifyUntil;
     int _lockToken;
     BOOL _lastBannerSeen;
+    NSUInteger _diagTicks;
+    CFAbsoluteTime _lastDiagAt;
 }
+- (NSArray<UIWindow *> *)allWindows;
+- (UIWindow *)topWindow;
+- (void)bmDiag:(NSString *)msg;
 @end
 
 @implementation BMManager
@@ -1391,10 +1396,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (UIWindow *)topWindow {
-    UIApplication *app = [UIApplication sharedApplication];
+    // 汇总 UIApplication.windows 与各 UIWindowScene.windows：iOS 17 上后者更可靠
     UIWindow *win = nil;
-    for (UIWindow *w in app.windows) {
+    for (UIWindow *w in [self allWindows]) {
         if (w.hidden) continue;
+        if (!isfinite(w.alpha) || w.alpha <= 0.01) continue;
         if (win == nil || w.windowLevel >= win.windowLevel) win = w;
     }
     // 没有可见窗口时返回 nil，由 poll 兜底判定为未就绪
@@ -1570,10 +1576,21 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return (hour >= start || hour < end);
 }
 
+/// 启动后的前若干条状态日志：用于判断「没注入 / 没窗口 / 被条件藏起来」
+- (void)bmDiag:(NSString *)msg {
+    if (_diagTicks >= 14) return;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (_lastDiagAt > 0.0 && now - _lastDiagAt < 4.0) return;
+    _lastDiagAt = now;
+    _diagTicks++;
+    BMDebugLog(BMStr("diag %lu %@"), (unsigned long)_diagTicks, msg);
+}
+
 - (void)poll:(NSTimer *)timer {
     UIWindow *win = [self topWindow];
     // SpringBoard 尚未就绪 / 无可见窗口：不附着、不触碰任何私有对象
     if (!win) {
+        [self bmDiag:BMStr("no visible window")];
         [self detachOverlay];
         return;
     }
@@ -1604,6 +1621,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
     _lastBannerSeen = bannerNow;
 
+    BOOL en = [BMPrefs boolKey:kBMEnabled default:YES];
+    [self bmDiag:[NSString stringWithFormat:BMStr("win=%@ lvl=%.0f alpha=%.2f enabled=%d fg=%d lock=%d wins=%lu"),
+                   NSStringFromClass([win class]), win.windowLevel, win.alpha,
+                   (int)en, (int)_inForegroundApp, (int)_isLockScreen,
+                   (unsigned long)[self allWindows].count]];
+
     [self evaluateVisibility];
 }
 
@@ -1623,7 +1646,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (!_borderView) {
         _borderView = [[BMBorderView alloc] initWithFrame:win.bounds];
         _borderView.userInteractionEnabled = NO;
-        BMDebugLog(BMStr("overlay attached to window"));
+        BMDebugLog(BMStr("overlay attached to %@ bounds=%.0fx%.0f"),
+                   NSStringFromClass([win class]), win.bounds.size.width, win.bounds.size.height);
     }
     if (_borderView.superview != win) {
         [win addSubview:_borderView];
@@ -1796,6 +1820,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 %ctor {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
+        // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
+        BMDebugLog(BMStr("v0.4.36 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         [[BMManager shared] start];
         %init;
     }

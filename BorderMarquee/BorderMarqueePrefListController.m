@@ -64,7 +64,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.35";
+static NSString *const kBMCURRENTVersion = @"0.4.36";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -369,6 +369,9 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.36\n"
+        @"· 新增启动自检日志，方便排查个别机型/系统上不生效的问题\n"
+        @"· 窗口枚举补上场景窗口，改善 iOS 17 上的灯带挂载\n\n"
         @"0.4.35\n"
         @"· 新增 3 种沿屏绕行的灯效：环绕跑马灯、双向对流、乒乓往返\n"
         @"· 关于组新增「添加作者源」，点一下直接跳 Sileo 添加源\n\n"
