@@ -92,6 +92,18 @@ extern const char *BMIslandScale;
 extern const char *BMIslandOffsetX;
 /// 灵动岛环自适应：录屏 / 听歌时自动外扩，避免压住系统内容（bool，默认开）
 extern const char *BMIslandAuto;
+/// 灵动岛：自适应避让的外扩幅度（pt，默认 14）
+extern const char *BMIslandAutoExtra;
+/// 灵动岛：音乐播放时整体亮度脉动（bool，默认开）
+extern const char *BMIslandMusicPulse;
+/// 灵动岛：电量进度弧（bool，默认开）
+extern const char *BMIslandBatteryRing;
+/// 灵动岛：通知到达时向外扩散一圈光波（bool，默认开）
+extern const char *BMIslandRipple;
+/// 灵动岛：用壁纸主色给新增装饰层取色（bool，默认关，实验性）
+extern const char *BMIslandWallpaperColor;
+/// 灵动岛：岛体上方细光带（bool，默认关）
+extern const char *BMIslandTopBar;
 /// 刘海屏灯带绕行开关（bool，灯带在刘海处下凹绕过刘海，仅刘海机型竖屏生效）
 extern const char *kBMNotchWrap;
 /// 刘海宽度占屏宽比例（double，25 – 60，单位 %）

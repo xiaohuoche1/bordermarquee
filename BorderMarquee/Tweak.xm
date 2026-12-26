@@ -3,6 +3,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <notify.h>
 #import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
 #import <sys/sysctl.h>
 #import "BMPrefs.h"
 
@@ -39,6 +40,12 @@
 static NSString *BMStr(const char *c) {
     return [NSString stringWithUTF8String:c];
 }
+
+/// SpringBoard 媒体控制器探测协议（运行期 respondsToSelector 校验，不硬依赖）
+@protocol BMMediaProbe <NSObject>
++ (id)sharedInstance;
+- (BOOL)isPlaying;
+@end
 
 static SEL BMSel(const char *s) {
     return sel_registerName(s);
@@ -1349,6 +1356,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     int _jqFlashOffToken;
     uint64_t _jqFlashOffState;
     BOOL _lastBannerSeen;
+    BOOL _autoRecNow;
+    BOOL _autoPlayNow;
+    CGFloat _autoExtraNow;
+    CFAbsoluteTime _lastTintAt;
     NSUInteger _diagTicks;
     CFAbsoluteTime _lastDiagAt;
     CFAbsoluteTime _lastPublishAt;
@@ -1638,6 +1649,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setBool:_isLockScreen forKey:BMStr("BMLockNow")];
     [d setBool:(_borderView != nil) forKey:BMStr("BMAttached")];
     [d setDouble:(win ? win.windowLevel : -1.0) forKey:BMStr("BMWinLevel")];
+    [d setBool:[BMPrefs boolKey:BMIslandAuto default:YES] forKey:BMStr("BMAutoOn")];
+    [d setBool:_autoRecNow forKey:BMStr("BMAutoRec")];
+    [d setBool:_autoPlayNow forKey:BMStr("BMAutoPlay")];
+    [d setDouble:_autoExtraNow forKey:BMStr("BMAutoExtra")];
     [d synchronize];
 }
 
@@ -1748,6 +1763,48 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [win bringSubviewToFront:_borderView];
 }
 
+/// 录屏判定：UIScreen 捕获标志 + 系统录屏指示窗口（一直存在，靠 hidden/alpha 区分）
+- (BOOL)bmScreenRecording {
+    @try {
+        if ([UIScreen mainScreen].isCaptured) return YES;
+    } @catch (id e) {
+    }
+    NSArray<UIWindow *> *wins = [self allWindows];
+    for (UIWindow *w in wins) {
+        @try {
+            NSString *cls = NSStringFromClass([w class]);
+            if (![cls containsString:BMStr("Recording")]) continue;
+            if (w.hidden) continue;
+            if (w.alpha < 0.01) continue;
+            if (w.windowLevel < 1.0) continue;
+            return YES;
+        } @catch (id e) {
+        }
+    }
+    return NO;
+}
+
+/// 播放判定：音频会话（其他 App 出声 / 已静音提示）+ SpringBoard 媒体控制器
+- (BOOL)bmAudioPlaying {
+    @try {
+        AVAudioSession *s = [AVAudioSession sharedInstance];
+        if ([s isOtherAudioPlaying]) return YES;
+        if ([s secondaryAudioShouldBeSilencedHint]) return YES;
+    } @catch (id e) {
+    }
+    @try {
+        Class mc = objc_getClass("SBMediaController");
+        if (mc) {
+            id ctrl = [(id<BMMediaProbe>)mc sharedInstance];
+            if (ctrl && [ctrl respondsToSelector:BMSel("isPlaying")]) {
+                if ([ctrl isPlaying]) return YES;
+            }
+        }
+    } @catch (id e) {
+    }
+    return NO;
+}
+
 /// 灵动岛环：只有灵动岛机型（竖屏、顶部安全区 ≥ 55）才挂；
 /// 几何用「屏宽等比」推算岛体尺寸，再外扩间隙与半个线宽作为视图框。
 - (CGRect)islandFrameInWindow:(UIWindow *)win lineWidth:(CGFloat)width {
@@ -1779,19 +1836,26 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (dy < -10.0) dy = -10.0;
     if (dy > 10.0) dy = 10.0;
 
-    // 自适应避让：录屏 / 播放音频时系统会在岛周围放指示与内容，
-    // 环自动外扩，避免压住它们（两个条件取较大值，不叠加）
+    // 自适应避让：录屏 / 播放音频时系统会在岛周围挂指示条与实时活动，
+    // 环按「外扩幅度」整体推出去，避免压住它们
+    _autoExtraNow = 0.0;
+    _autoRecNow = NO;
+    _autoPlayNow = NO;
     if ([BMPrefs boolKey:BMIslandAuto default:YES]) {
+        CGFloat base = [BMPrefs doubleKey:BMIslandAutoExtra default:14.0];
+        if (!isfinite(base) || base < 0.0) base = 0.0;
+        if (base > 30.0) base = 30.0;
+        BOOL rec = [self bmScreenRecording];
+        BOOL play = [self bmAudioPlaying];
+        _autoRecNow = rec;
+        _autoPlayNow = play;
         CGFloat extra = 0.0;
-        @try {
-            if ([UIScreen mainScreen].isCaptured) extra = 5.0;                  // 录屏中
-            if ([[AVAudioSession sharedInstance] isOtherAudioPlaying] && extra < 3.0) extra = 3.0;  // 正在放音频
-        } @catch (id e) {
-            extra = 0.0;
-        }
+        if (rec) extra = base;              // 录屏：整档外扩
+        else if (play) extra = base * 0.7;  // 只有音频：七成
+        _autoExtraNow = extra;
         if (extra > 0.0) {
             gap += extra;
-            if (gap > 12.0) gap = 12.0;
+            if (gap > 34.0) gap = 34.0;
         }
     }
 
@@ -1929,7 +1993,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.39 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.41 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;

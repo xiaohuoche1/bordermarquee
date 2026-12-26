@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.40";
+static NSString *const kBMCURRENTVersion = @"0.4.41";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,11 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.41\n"
+        @"· 修好灵动岛「自适应避让」不生效：录屏改走「UIScreen 捕获 + 系统录屏指示窗」双路判定\n"
+        @"· 听歌判定改为三路：其他 App 出声 / 已静音提示 / SpringBoard 媒体控制器正在播放\n"
+        @"· 外扩幅度从固定 3–5pt 加大到默认 14pt 并可调（0–30pt），录屏整档、纯音频七成\n"
+        @"· 自检面板新增「自适应避让」一行，直接显示录屏/听歌识别结果与当前外扩量\n\n"
         @"0.4.40\n"
         @"· 灵动岛环自适应：录屏、播放音频时自动往外让 3–5pt，不再压住系统指示与内容\n"
         @"· 灵动岛组新增「自适应避让」开关，可关掉改回固定间距\n\n"
@@ -695,6 +700,11 @@ static NSString *BMSelfArch(NSString *path) {
     NSString *winCls= [d stringForKey:@"BMWinClass"];
     double winLvl   = [d doubleForKey:@"BMWinLevel"];
     BOOL attached   = [d boolForKey:@"BMAttached"];
+    id autoObj      = [d objectForKey:@"BMAutoOn"];
+    BOOL autoOn     = autoObj ? [d boolForKey:@"BMAutoOn"] : YES;
+    BOOL autoRec    = [d boolForKey:@"BMAutoRec"];
+    BOOL autoPlay   = [d boolForKey:@"BMAutoPlay"];
+    double autoExtra= [d doubleForKey:@"BMAutoExtra"];
     id enObj        = [d objectForKey:@"BMEnabledNow"];
     BOOL enabledNow = enObj ? [d boolForKey:@"BMEnabledNow"] : NO;
     double age      = (beat > 0.0) ? (CFAbsoluteTimeGetCurrent() - beat) : -1.0;
@@ -753,7 +763,12 @@ static NSString *BMSelfArch(NSString *path) {
     [t appendFormat:@"加载次数：%ld 次，最近一次 %@\n", (long)loads, loadAgo];
     [t appendFormat:@"进程 PID：%ld，上报版本：%@\n", (long)pid, sbVer ?: @"—"];
     [t appendFormat:@"窗口数：%ld，顶层：%@（level %.0f）\n", (long)wins, winCls ?: @"—", winLvl];
-    [t appendFormat:@"灯带已挂载：%@，开关读数：%@\n\n", BMSelfMark(attached), enObj ? (enabledNow ? @"开" : @"关") : @"—"];
+    [t appendFormat:@"灯带已挂载：%@，开关读数：%@\n", BMSelfMark(attached), enObj ? (enabledNow ? @"开" : @"关") : @"—"];
+    [t appendFormat:@"自适应避让：%@，录屏=%@ 听歌=%@，当前外扩 %.0fpt\n\n",
+        autoOn ? @"开" : @"关",
+        autoRec ? @"识别到" : @"未识别",
+        autoPlay ? @"识别到" : @"未识别",
+        autoExtra];
 
     [t appendFormat:@"【日志末尾】%@\n%@\n\n", hasLog ? logPath : @"（文件不存在）", tail];
     [t appendString:@"【结论】\n"];

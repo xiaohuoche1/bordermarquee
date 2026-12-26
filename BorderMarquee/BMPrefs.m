@@ -50,6 +50,12 @@ const char *BMIslandOffsetY      = "BMIslandOffsetY";
 const char *BMIslandScale        = "BMIslandScale";
 const char *BMIslandOffsetX      = "BMIslandOffsetX";
 const char *BMIslandAuto          = "BMIslandAuto";
+const char *BMIslandAutoExtra     = "BMIslandAutoExtra";
+const char *BMIslandMusicPulse    = "BMIslandMusicPulse";
+const char *BMIslandBatteryRing   = "BMIslandBatteryRing";
+const char *BMIslandRipple        = "BMIslandRipple";
+const char *BMIslandWallpaperColor= "BMIslandWallpaperColor";
+const char *BMIslandTopBar        = "BMIslandTopBar";
 
 @implementation BMPrefs
 
