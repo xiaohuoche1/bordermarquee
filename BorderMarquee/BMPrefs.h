@@ -90,6 +90,8 @@ extern const char *BMIslandOffsetY;
 extern const char *BMIslandScale;
 /// 灵动岛环左右微调（double，pt，-40 – 40）
 extern const char *BMIslandOffsetX;
+/// 灵动岛环自适应：录屏 / 听歌时自动外扩，避免压住系统内容（bool，默认开）
+extern const char *BMIslandAuto;
 /// 刘海屏灯带绕行开关（bool，灯带在刘海处下凹绕过刘海，仅刘海机型竖屏生效）
 extern const char *kBMNotchWrap;
 /// 刘海宽度占屏宽比例（double，25 – 60，单位 %）

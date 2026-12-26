@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.39";
+static NSString *const kBMCURRENTVersion = @"0.4.40";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,9 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.40\n"
+        @"· 灵动岛环自适应：录屏、播放音频时自动往外让 3–5pt，不再压住系统指示与内容\n"
+        @"· 灵动岛组新增「自适应避让」开关，可关掉改回固定间距\n\n"
         @"0.4.39\n"
         @"· 与季伯快捷联动：那边短柄面板展开时，这里亮一圈，收起立刻熄灭\n"
         @"· 联动走 Darwin 通知，未安装季伯快捷时完全不受影响\n\n"

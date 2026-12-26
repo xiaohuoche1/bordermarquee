@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <notify.h>
+#import <AVFoundation/AVFoundation.h>
 #import <sys/sysctl.h>
 #import "BMPrefs.h"
 
@@ -1777,6 +1778,22 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (!isfinite(dy)) dy = 0.0;
     if (dy < -10.0) dy = -10.0;
     if (dy > 10.0) dy = 10.0;
+
+    // 自适应避让：录屏 / 播放音频时系统会在岛周围放指示与内容，
+    // 环自动外扩，避免压住它们（两个条件取较大值，不叠加）
+    if ([BMPrefs boolKey:BMIslandAuto default:YES]) {
+        CGFloat extra = 0.0;
+        @try {
+            if ([UIScreen mainScreen].isCaptured) extra = 5.0;                  // 录屏中
+            if ([[AVAudioSession sharedInstance] isOtherAudioPlaying] && extra < 3.0) extra = 3.0;  // 正在放音频
+        } @catch (id e) {
+            extra = 0.0;
+        }
+        if (extra > 0.0) {
+            gap += extra;
+            if (gap > 12.0) gap = 12.0;
+        }
+    }
 
     CGFloat pad = gap + width / 2.0;
     CGRect f = CGRectMake((b.size.width - islandW) / 2.0 + dx - pad,

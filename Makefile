@@ -29,7 +29,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = BorderMarquee
 
 BorderMarquee_FILES = BorderMarquee/Tweak.xm BorderMarquee/BMPrefs.m
-BorderMarquee_FRAMEWORKS = UIKit QuartzCore CoreFoundation
+BorderMarquee_FRAMEWORKS = UIKit QuartzCore CoreFoundation AVFoundation
 BorderMarquee_CFLAGS = -fobjc-arc -fno-exceptions -fno-rtti -Wno-unused-parameter -Wno-deprecated-declarations
 BorderMarquee_CODESIGN_FLAGS = -SBorderMarquee/BorderMarquee.entitlements
 
