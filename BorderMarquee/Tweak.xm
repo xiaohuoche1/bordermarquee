@@ -1359,6 +1359,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _autoRecNow;
     BOOL _autoPlayNow;
     CGFloat _autoExtraNow;
+    BOOL _islandRealNow;
+    CGFloat _islandWNow;
+    CGFloat _islandHNow;
     CFAbsoluteTime _lastTintAt;
     NSUInteger _diagTicks;
     CFAbsoluteTime _lastDiagAt;
@@ -1653,6 +1656,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setBool:_autoRecNow forKey:BMStr("BMAutoRec")];
     [d setBool:_autoPlayNow forKey:BMStr("BMAutoPlay")];
     [d setDouble:_autoExtraNow forKey:BMStr("BMAutoExtra")];
+    [d setBool:_islandRealNow forKey:BMStr("BMIslandReal")];
+    [d setDouble:_islandWNow forKey:BMStr("BMIslandSizeW")];
+    [d setDouble:_islandHNow forKey:BMStr("BMIslandSizeH")];
     [d synchronize];
 }
 
@@ -1763,6 +1769,70 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [win bringSubviewToFront:_borderView];
 }
 
+/// 在单个窗口树里找类名含 Island 的视图，返回其在屏幕坐标下最可能的岛体矩形
+- (CGRect)bestIslandRectInRoot:(UIView *)root budget:(NSUInteger *)budget {
+    CGRect best = CGRectZero;
+    CGFloat bestArea = 0.0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger head = 0;
+    while (head < queue.count && *budget > 0) {
+        UIView *v = [queue objectAtIndex:head];
+        head++;
+        (*budget)--;
+        @try {
+            NSString *cls = NSStringFromClass([v class]);
+            if ([cls containsString:BMStr("Island")] && ![cls hasPrefix:BMStr("BM")]) {
+                CGRect r = [v convertRect:v.bounds toView:nil];
+                // 灵动岛只可能在屏幕顶部这一条带里，尺寸也有明确上下界
+                if (r.size.width >= 70.0 && r.size.width <= 420.0
+                    && r.size.height >= 22.0 && r.size.height <= 100.0
+                    && CGRectGetMinY(r) >= -10.0 && CGRectGetMinY(r) <= 95.0) {
+                    CGFloat a = r.size.width * r.size.height;
+                    if (a > bestArea) {
+                        bestArea = a;
+                        best = r;
+                    }
+                }
+            }
+            NSArray *subs = v.subviews;
+            NSUInteger n = subs.count;
+            for (NSUInteger i = 0; i < n && *budget > 0 && queue.count < 400; i++) {
+                [queue addObject:[subs objectAtIndex:i]];
+            }
+        } @catch (id e) {
+        }
+    }
+    return best;
+}
+
+/// 真实岛体矩形（屏幕坐标）：扫状态栏层以上的窗口，找含 Island 的最大视图
+- (CGRect)realIslandRectInScreen {
+    NSArray<UIWindow *> *wins = [self allWindows];
+    if (wins.count == 0) return CGRectZero;
+    CGRect best = CGRectZero;
+    CGFloat bestArea = 0.0;
+    NSUInteger budget = 1800;
+    for (UIWindow *w in wins) {
+        if (budget == 0) break;
+        @try {
+            if (w.alpha < 0.01) continue;
+            NSString *wc = NSStringFromClass([w class]);
+            BOOL hinted = [wc containsString:BMStr("Island")];
+            if (!hinted && w.windowLevel < 1000.0) continue;   // 只扫状态栏层以上
+            CGRect r = [self bestIslandRectInRoot:w budget:&budget];
+            if (!CGRectIsEmpty(r)) {
+                CGFloat a = r.size.width * r.size.height;
+                if (a > bestArea) {
+                    bestArea = a;
+                    best = r;
+                }
+            }
+        } @catch (id e) {
+        }
+    }
+    return best;
+}
+
 /// 录屏判定：UIScreen 捕获标志 + 系统录屏指示窗口（一直存在，靠 hidden/alpha 区分）
 - (BOOL)bmScreenRecording {
     @try {
@@ -1823,6 +1893,31 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat islandW = 126.0 * scale * isc;
     CGFloat islandH = 37.3 * scale * isc;
     CGFloat islandY = 11.0 * scale;
+    CGFloat islandCX = b.size.width / 2.0;
+    _islandRealNow = NO;
+
+    // 优先用真实岛体：录屏 / 实时活动 / 放歌时灵动岛会变宽变高，
+    // 环必须贴着真实的岛走，而不是按固定尺寸推算
+    CGRect real = [self realIslandRectInScreen];
+    if (!CGRectIsEmpty(real)) {
+        CGRect local = real;
+        @try {
+            local = [win convertRect:real fromWindow:nil];
+        } @catch (id e) {
+            local = real;
+        }
+        BOOL sane = (local.size.width >= 70.0 && local.size.width <= 420.0
+                     && local.size.height >= 22.0 && local.size.height <= 100.0
+                     && CGRectGetMinY(local) >= -10.0 && CGRectGetMinY(local) <= 95.0
+                     && fabs(CGRectGetMidX(local) - b.size.width / 2.0) <= 80.0);
+        if (sane) {
+            _islandRealNow = YES;
+            islandW = local.size.width * isc;
+            islandH = local.size.height * isc;
+            islandY = local.origin.y + (local.size.height - islandH) / 2.0;
+            islandCX = CGRectGetMidX(local);
+        }
+    }
 
     CGFloat gap = [BMPrefs doubleKey:BMIslandGap default:2.0];
     if (!isfinite(gap) || gap < 0.0) gap = 0.0;
@@ -1859,8 +1954,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         }
     }
 
+    _islandWNow = islandW;
+    _islandHNow = islandH;
     CGFloat pad = gap + width / 2.0;
-    CGRect f = CGRectMake((b.size.width - islandW) / 2.0 + dx - pad,
+    CGRect f = CGRectMake(islandCX + dx - islandW / 2.0 - pad,
                           islandY + dy - pad,
                           islandW + pad * 2.0,
                           islandH + pad * 2.0);
@@ -1993,13 +2090,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.41 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.42 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.39") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.42") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];
