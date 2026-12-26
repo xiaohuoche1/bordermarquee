@@ -556,19 +556,11 @@
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>footerText</key>
-			<string>打开后，一旦识别到录屏或正在放音频，岛环立刻换成下面四个「活动态」滑条的值；没录屏也没放歌时仍用上面的常规参数，两态之间 0.28 秒平滑过渡。</string>
+			<string>开启后，录屏或正在播放音频时，岛环会自动往外让开几 pt，不压系统指示和内容。</string>
 			<key>key</key>
 			<string>BMIslandAuto</string>
 			<key>label</key>
 			<string>录屏 / 听歌时自动换活动态参数</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>只在录屏 / 放歌时生效。① 大小：以岛中心整体放大，1.35 就是平时尺寸的 135%，两侧会同步加长；② 间隙：环离岛体多远，单位 pt；③ 左右：整体左右挪，正数往右；④ 上下：整体上下挪，正数往下。调完可以放首歌，看环是否按这套参数撑开。</string>
-			<key>label</key>
-			<string>活动态参数（录屏 / 听歌时）</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -580,13 +572,11 @@
 			<key>key</key>
 			<string>BMIslandActScale</string>
 			<key>label</key>
-			<string>活动态大小 0.70–2.00（1.00=100%）</string>
+			<string>活动态大小 70–200%</string>
 			<key>min</key>
 			<real>0.7</real>
 			<key>max</key>
 			<real>2.0</real>
-			<key>showValue</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -603,8 +593,6 @@
 			<real>0</real>
 			<key>max</key>
 			<real>40</real>
-			<key>showValue</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -621,8 +609,6 @@
 			<real>-40</real>
 			<key>max</key>
 			<real>40</real>
-			<key>showValue</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -639,8 +625,6 @@
 			<real>-10</real>
 			<key>max</key>
 			<real>10</real>
-			<key>showValue</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -718,7 +702,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>季伯灯 · 0.4.45 · 适配 iOS 15.0 – 17.3.1</string>
+			<string>季伯灯 · 0.4.44 · 适配 iOS 15.0 – 17.3.1</string>
 			<key>label</key>
 			<string>关于</string>
 		</dict>

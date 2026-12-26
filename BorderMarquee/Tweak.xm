@@ -1359,7 +1359,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _autoRecNow;
     BOOL _autoPlayNow;
     CGFloat _autoExtraNow;
+    NSInteger _scanNameHits;
+    NSInteger _scanShapeHits;
     BOOL _actAppliedNow;
+    BOOL _islandRealNow;
     CGFloat _islandWNow;
     CGFloat _islandHNow;
     CFAbsoluteTime _lastTintAt;
@@ -1656,8 +1659,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setBool:_autoRecNow forKey:BMStr("BMAutoRec")];
     [d setBool:_autoPlayNow forKey:BMStr("BMAutoPlay")];
     [d setDouble:_autoExtraNow forKey:BMStr("BMAutoExtra")];
+    [d setBool:_islandRealNow forKey:BMStr("BMIslandReal")];
     [d setDouble:_islandWNow forKey:BMStr("BMIslandSizeW")];
     [d setDouble:_islandHNow forKey:BMStr("BMIslandSizeH")];
+    [d setObject:[NSString stringWithFormat:@"%ld/%ld", (long)_scanNameHits, (long)_scanShapeHits]
+          forKey:BMStr("BMIslandScan")];
     [d setBool:_actAppliedNow forKey:BMStr("BMIslandActNow")];
     [d synchronize];
 }
@@ -1770,8 +1776,96 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 /// 在单个窗口树里找类名含 Island 的视图，返回其在屏幕坐标下最可能的岛体矩形
+- (CGRect)bestIslandRectInRoot:(UIView *)root budget:(NSUInteger *)budget {
+    CGRect best = CGRectZero;
+    CGFloat bestArea = 0.0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger head = 0;
+    while (head < queue.count && *budget > 0) {
+        UIView *v = [queue objectAtIndex:head];
+        head++;
+        (*budget)--;
+        @try {
+            NSString *cls = NSStringFromClass([v class]);
+            BOOL skip = [cls hasPrefix:BMStr("BM")];
+            if (!skip) {
+                BOOL nameHit = ([cls containsString:BMStr("Island")] || [cls containsString:BMStr("DynamicIsland")]);
+                BOOL shapeHit = NO;
+                CGRect b0 = v.bounds;
+                CGRect r = CGRectZero;
+                if (nameHit) {
+                    r = [v convertRect:b0 toView:nil];
+                } else if (b0.size.width >= 110.0 && b0.size.width <= 340.0
+                           && b0.size.height >= 26.0 && b0.size.height <= 48.0
+                           && v.alpha > 0.9 && !v.hidden) {
+                    // 黑药丸特征：顶部、近全黑或圆角≈半高（避免抓白色卡片）
+                    CGRect cand = [v convertRect:b0 toView:nil];
+                    if (CGRectGetMinY(cand) >= -5.0 && CGRectGetMinY(cand) <= 62.0) {
+                        UIColor *c = v.backgroundColor;
+                        if (!c && v.layer.backgroundColor) c = [UIColor colorWithCGColor:v.layer.backgroundColor];
+                        CGFloat rr = 0.0, gg = 0.0, bb = 0.0, aa = 1.0;
+                        BOOL dark = NO;
+                        if (c && [c getRed:&rr green:&gg blue:&bb alpha:&aa]) {
+                            if (rr * 0.3 + gg * 0.6 + bb * 0.1 < 0.22) dark = YES;
+                        }
+                        BOOL capsule = (v.layer.cornerRadius >= b0.size.height / 2.0 - 2.0);
+                        if (dark || capsule) {
+                            shapeHit = YES;
+                            r = cand;
+                        }
+                    }
+                }
+                if (nameHit || shapeHit) {
+                    if (r.size.width >= 70.0 && r.size.width <= 420.0
+                        && r.size.height >= 22.0 && r.size.height <= 100.0
+                        && CGRectGetMinY(r) >= -10.0 && CGRectGetMinY(r) <= 95.0) {
+                        CGFloat a = r.size.width * r.size.height;
+                        if (a > bestArea) {
+                            bestArea = a;
+                            best = r;
+                            if (nameHit) _scanNameHits++;
+                            else _scanShapeHits++;
+                        }
+                    }
+                }
+            }
+            NSArray *subs = v.subviews;
+            NSUInteger n = subs.count;
+            for (NSUInteger i = 0; i < n && *budget > 0 && queue.count < 1200; i++) {
+                [queue addObject:[subs objectAtIndex:i]];
+            }
+        } @catch (id e) {
+        }
+    }
+    return best;
+}
 
 /// 真实岛体矩形（屏幕坐标）：扫状态栏层以上的窗口，找含 Island 的最大视图
+- (CGRect)realIslandRectInScreen {
+    NSArray<UIWindow *> *wins = [self allWindows];
+    if (wins.count == 0) return CGRectZero;
+    CGRect best = CGRectZero;
+    CGFloat bestArea = 0.0;
+    NSUInteger budget = 4200;
+    _scanNameHits = 0;
+    _scanShapeHits = 0;
+    for (UIWindow *w in wins) {
+        if (budget == 0) break;
+        @try {
+            if (w.alpha < 0.01 || w.hidden) continue;
+            CGRect r = [self bestIslandRectInRoot:w budget:&budget];
+            if (!CGRectIsEmpty(r)) {
+                CGFloat a = r.size.width * r.size.height;
+                if (a > bestArea) {
+                    bestArea = a;
+                    best = r;
+                }
+            }
+        } @catch (id e) {
+        }
+    }
+    return best;
+}
 
 /// 录屏判定：UIScreen 捕获标志 + 系统录屏指示窗口（一直存在，靠 hidden/alpha 区分）
 - (BOOL)bmScreenRecording {
@@ -1817,28 +1911,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
 /// 灵动岛环：只有灵动岛机型（竖屏、顶部安全区 ≥ 55）才挂；
 /// 几何用「屏宽等比」推算岛体尺寸，再外扩间隙与半个线宽作为视图框。
-- (CGFloat)maxTopInsetInWindows {
-    CGFloat top = 0.0;
-    NSArray<UIWindow *> *wins = [self allWindows];
-    for (UIWindow *w in wins) {
-        @try {
-            CGFloat t = w.safeAreaInsets.top;
-            if (isfinite(t) && t > top) top = t;
-        } @catch (id e) {
-        }
-    }
-    return top;
-}
-
 - (CGRect)islandFrameInWindow:(UIWindow *)win lineWidth:(CGFloat)width {
     if (!win) return CGRectZero;
-    // 几何一律按主屏算：主屏幕 / App 内 / 锁屏 用同一套基准，
-    // 避免不同宿主窗口的 bounds、安全区不一致导致环忽大忽小、忽高忽低
-    CGRect b = [UIScreen mainScreen].bounds;
-    if (b.size.width <= 0.0 || b.size.height <= 0.0) b = win.bounds;
+    CGRect b = win.bounds;
     if (b.size.width <= 0.0 || b.size.height <= 0.0) return CGRectZero;
     if (b.size.width > b.size.height) return CGRectZero;   // 横屏不画
-    CGFloat top = [self maxTopInsetInWindows];
+    CGFloat top = win.safeAreaInsets.top;
     if (!isfinite(top) || top < 55.0) return CGRectZero;   // 刘海 47 / 无刘海 20 一律不画
 
     CGFloat scale = b.size.width / 393.0;                  // 以 iPhone 14 Pro 为基准
@@ -1850,7 +1928,30 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat islandH = 37.3 * scale * isc;
     CGFloat islandY = 11.0 * scale;
     CGFloat islandCX = b.size.width / 2.0;
+    _islandRealNow = NO;
 
+    // 优先用真实岛体：录屏 / 实时活动 / 放歌时灵动岛会变宽变高，
+    // 环必须贴着真实的岛走，而不是按固定尺寸推算
+    CGRect real = [self realIslandRectInScreen];
+    if (!CGRectIsEmpty(real)) {
+        CGRect local = real;
+        @try {
+            local = [win convertRect:real fromWindow:nil];
+        } @catch (id e) {
+            local = real;
+        }
+        BOOL sane = (local.size.width >= 70.0 && local.size.width <= 420.0
+                     && local.size.height >= 22.0 && local.size.height <= 100.0
+                     && CGRectGetMinY(local) >= -10.0 && CGRectGetMinY(local) <= 95.0
+                     && fabs(CGRectGetMidX(local) - b.size.width / 2.0) <= 80.0);
+        if (sane) {
+            _islandRealNow = YES;
+            islandW = local.size.width * isc;
+            islandH = local.size.height * isc;
+            islandY = local.origin.y + (local.size.height - islandH) / 2.0;
+            islandCX = CGRectGetMidX(local);
+        }
+    }
 
     CGFloat gap = [BMPrefs doubleKey:BMIslandGap default:2.0];
     if (!isfinite(gap) || gap < 0.0) gap = 0.0;
@@ -2044,13 +2145,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.45 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.44 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.45") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.44") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];
