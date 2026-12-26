@@ -92,8 +92,15 @@ extern const char *BMIslandScale;
 extern const char *BMIslandOffsetX;
 /// 灵动岛环自适应：录屏 / 听歌时自动外扩，避免压住系统内容（bool，默认开）
 extern const char *BMIslandAuto;
-/// 灵动岛：自适应避让的外扩幅度（pt，默认 14）
-extern const char *BMIslandAutoExtra;
+/// 灵动岛：录屏/听歌时套用的活动态设置
+/// 活动态大小倍率（1.0–2.0，默认 1.35）
+extern const char *BMIslandActScale;
+/// 活动态间隙（0–30pt，默认 10）
+extern const char *BMIslandActGap;
+/// 活动态左右偏移（±40pt）
+extern const char *BMIslandActOffsetX;
+/// 活动态上下偏移（±10pt）
+extern const char *BMIslandActOffsetY;
 /// 灵动岛：音乐播放时整体亮度脉动（bool，默认开）
 extern const char *BMIslandMusicPulse;
 /// 灵动岛：电量进度弧（bool，默认开）

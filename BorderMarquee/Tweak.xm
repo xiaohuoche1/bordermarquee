@@ -1361,6 +1361,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat _autoExtraNow;
     NSInteger _scanNameHits;
     NSInteger _scanShapeHits;
+    BOOL _actAppliedNow;
     BOOL _islandRealNow;
     CGFloat _islandWNow;
     CGFloat _islandHNow;
@@ -1663,6 +1664,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setDouble:_islandHNow forKey:BMStr("BMIslandSizeH")];
     [d setObject:[NSString stringWithFormat:@"%ld/%ld", (long)_scanNameHits, (long)_scanShapeHits]
           forKey:BMStr("BMIslandScan")];
+    [d setBool:_actAppliedNow forKey:BMStr("BMIslandActNow")];
     [d synchronize];
 }
 
@@ -1950,19 +1952,6 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             islandCX = CGRectGetMidX(local);
         }
     }
-    if (!_islandRealNow) {
-        // 兜底：抓不到真实岛体时，按「实时活动会把岛撑宽」的经验补一段宽度，
-        // 保证录屏 / 放歌时两侧至少能看出来，不至于继续被岛体盖住
-        BOOL active = NO;
-        @try {
-            active = [UIScreen mainScreen].isCaptured || [self bmAudioPlaying];
-        } @catch (id e) {
-            active = NO;
-        }
-        if (active) {
-            islandW = MIN(islandW + 34.0, 230.0);
-        }
-    }
 
     CGFloat gap = [BMPrefs doubleKey:BMIslandGap default:2.0];
     if (!isfinite(gap) || gap < 0.0) gap = 0.0;
@@ -1976,26 +1965,44 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (dy < -10.0) dy = -10.0;
     if (dy > 10.0) dy = 10.0;
 
-    // 自适应避让：录屏 / 播放音频时系统会在岛周围挂指示条与实时活动，
-    // 环按「外扩幅度」整体推出去，避免压住它们
+    // 活动态套用：开关打开后，一旦识别到录屏 / 正在放音频，
+    // 就把环换成用户自己设定的「活动态」参数（大小 / 间隙 / 左右 / 上下），
+    // 不猜系统岛有多宽，全部交给用户定
     _autoExtraNow = 0.0;
     _autoRecNow = NO;
     _autoPlayNow = NO;
+    _actAppliedNow = NO;
     if ([BMPrefs boolKey:BMIslandAuto default:YES]) {
-        CGFloat base = [BMPrefs doubleKey:BMIslandAutoExtra default:14.0];
-        if (!isfinite(base) || base < 0.0) base = 0.0;
-        if (base > 30.0) base = 30.0;
         BOOL rec = [self bmScreenRecording];
         BOOL play = [self bmAudioPlaying];
         _autoRecNow = rec;
         _autoPlayNow = play;
-        CGFloat extra = 0.0;
-        if (rec) extra = base;              // 录屏：整档外扩
-        else if (play) extra = base * 0.7;  // 只有音频：七成
-        _autoExtraNow = extra;
-        if (extra > 0.0) {
-            gap += extra;
-            if (gap > 34.0) gap = 34.0;
+        if (rec || play) {
+            CGFloat as = [BMPrefs doubleKey:BMIslandActScale default:1.35];
+            if (!isfinite(as) || as <= 0.0) as = 1.35;
+            if (as < 0.7) as = 0.7;
+            if (as > 2.0) as = 2.0;
+            CGFloat ag = [BMPrefs doubleKey:BMIslandActGap default:10.0];
+            if (!isfinite(ag) || ag < 0.0) ag = 0.0;
+            if (ag > 40.0) ag = 40.0;
+            CGFloat ax = [BMPrefs doubleKey:BMIslandActOffsetX default:0.0];
+            if (!isfinite(ax)) ax = 0.0;
+            if (ax < -40.0) ax = -40.0;
+            if (ax > 40.0) ax = 40.0;
+            CGFloat ay = [BMPrefs doubleKey:BMIslandActOffsetY default:0.0];
+            if (!isfinite(ay)) ay = 0.0;
+            if (ay < -10.0) ay = -10.0;
+            if (ay > 10.0) ay = 10.0;
+
+            // 以岛体中心为基准整体放大，两侧同步加长
+            islandW *= as;
+            islandH *= as;
+            islandCX += ax;
+            islandY += ay;
+            islandY += (1.0 - as) * islandH / (2.0 * as);   // 放大时保持垂直居中
+            gap = MAX(gap, ag);
+            _actAppliedNow = YES;
+            _autoExtraNow = ag;
         }
     }
 
@@ -2039,7 +2046,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         [win addSubview:_islandView];
     }
     if (!CGRectEqualToRect(_islandView.frame, f)) {
+        [CATransaction begin];
+        [CATransaction setAnimationDuration:0.28];
         _islandView.frame = f;
+        [CATransaction commit];
     }
     [win bringSubviewToFront:_islandView];
 }
@@ -2135,13 +2145,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.42 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.44 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.42") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.44") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];

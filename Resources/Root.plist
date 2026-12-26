@@ -532,7 +532,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>只对灵动岛机型有效。独立开关，不受「全屏 App 时隐藏」和「常态显示」影响。</string>
+			<string>只对灵动岛机型有效。打开「录屏 / 听歌时自动换活动态参数」后，一旦开始录屏或播放音乐，环就按下面四个「活动态」滑条走；没有录屏/音乐时仍用上面的常规参数。整个过程不再猜系统岛体尺寸，全部由你自己定。</string>
 			<key>label</key>
 			<string>灵动岛</string>
 		</dict>
@@ -560,23 +560,71 @@
 			<key>key</key>
 			<string>BMIslandAuto</string>
 			<key>label</key>
-			<string>自适应避让（录屏 / 听歌时外扩）</string>
+			<string>录屏 / 听歌时自动换活动态参数</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
-			<real>14</real>
+			<real>1.35</real>
 			<key>defaults</key>
 			<string>com.jiboteng.bordermarquee</string>
 			<key>key</key>
-			<string>BMIslandAutoExtra</string>
+			<string>BMIslandActScale</string>
 			<key>label</key>
-			<string>外扩幅度 0–30pt</string>
+			<string>活动态大小 70–200%</string>
+			<key>min</key>
+			<real>0.7</real>
+			<key>max</key>
+			<real>2.0</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>10</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandActGap</string>
+			<key>label</key>
+			<string>活动态间隙 0–40pt</string>
 			<key>min</key>
 			<real>0</real>
 			<key>max</key>
-			<real>30</real>
+			<real>40</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandActOffsetX</string>
+			<key>label</key>
+			<string>活动态左右 ±40pt</string>
+			<key>min</key>
+			<real>-40</real>
+			<key>max</key>
+			<real>40</real>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandActOffsetY</string>
+			<key>label</key>
+			<string>活动态上下 ±10pt</string>
+			<key>min</key>
+			<real>-10</real>
+			<key>max</key>
+			<real>10</real>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -654,7 +702,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>季伯灯 · 0.4.43 · 适配 iOS 15.0 – 17.3.1</string>
+			<string>季伯灯 · 0.4.44 · 适配 iOS 15.0 – 17.3.1</string>
 			<key>label</key>
 			<string>关于</string>
 		</dict>

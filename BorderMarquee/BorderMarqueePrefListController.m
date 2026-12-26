@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.43";
+static NSString *const kBMCURRENTVersion = @"0.4.44";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,11 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.44\n"
+        @"· 自适应改成「活动态参数」：开关打开后，一录屏或一放歌，环就换成你自己设的大小 / 间隙 / 左右 / 上下\n"
+        @"· 不再猜系统灵动岛有多宽——环跟随你的设置在岛两侧同步加长，岛撑宽也不会被压在里面\n"
+        @"· 活动态与常规态之间 0.28 秒平滑过渡，不会瞬跳\n"
+        @"· 自检新增「活动态是否生效」一行\n\n"
         @"0.4.43\n"
         @"· 岛体识别再加「深色胶囊特征」：不再只认类名含 Island 的视图，顶部近全黑或圆角≈半高的胶囊也认\n"
         @"· 扫描范围放开到所有可见窗口（原来只扫状态栏层以上，岛在普通窗口里就漏了），遍历预算提到 4200 节点\n"
@@ -718,6 +723,7 @@ static NSString *BMSelfArch(NSString *path) {
     double islandW   = [d doubleForKey:@"BMIslandSizeW"];
     double islandH   = [d doubleForKey:@"BMIslandSizeH"];
     NSString *scan   = [d stringForKey:@"BMIslandScan"];
+    BOOL actNow      = [d boolForKey:@"BMIslandActNow"];
     id enObj        = [d objectForKey:@"BMEnabledNow"];
     BOOL enabledNow = enObj ? [d boolForKey:@"BMEnabledNow"] : NO;
     double age      = (beat > 0.0) ? (CFAbsoluteTimeGetCurrent() - beat) : -1.0;
@@ -785,6 +791,7 @@ static NSString *BMSelfArch(NSString *path) {
     [t appendFormat:@"岛体来源：%@，实测 %.0f×%.0f（扫描 类名/形状=%@）\n\n",
         islandReal ? @"真实灵动岛" : @"按屏宽推算",
         islandW, islandH, scan ?: @"—"];
+    [t appendFormat:@"活动态参数：%@\n\n", actNow ? @"✔ 已生效（识别到录屏/音乐）" : @"未生效（没录屏也没放歌）"];
 
     [t appendFormat:@"【日志末尾】%@\n%@\n\n", hasLog ? logPath : @"（文件不存在）", tail];
     [t appendString:@"【结论】\n"];
