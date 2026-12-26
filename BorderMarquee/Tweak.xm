@@ -1359,6 +1359,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL _autoRecNow;
     BOOL _autoPlayNow;
     CGFloat _autoExtraNow;
+    NSInteger _scanNameHits;
+    NSInteger _scanShapeHits;
     BOOL _islandRealNow;
     CGFloat _islandWNow;
     CGFloat _islandHNow;
@@ -1659,6 +1661,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setBool:_islandRealNow forKey:BMStr("BMIslandReal")];
     [d setDouble:_islandWNow forKey:BMStr("BMIslandSizeW")];
     [d setDouble:_islandHNow forKey:BMStr("BMIslandSizeH")];
+    [d setObject:[NSString stringWithFormat:@"%ld/%ld", (long)_scanNameHits, (long)_scanShapeHits]
+          forKey:BMStr("BMIslandScan")];
     [d synchronize];
 }
 
@@ -1781,22 +1785,51 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         (*budget)--;
         @try {
             NSString *cls = NSStringFromClass([v class]);
-            if ([cls containsString:BMStr("Island")] && ![cls hasPrefix:BMStr("BM")]) {
-                CGRect r = [v convertRect:v.bounds toView:nil];
-                // 灵动岛只可能在屏幕顶部这一条带里，尺寸也有明确上下界
-                if (r.size.width >= 70.0 && r.size.width <= 420.0
-                    && r.size.height >= 22.0 && r.size.height <= 100.0
-                    && CGRectGetMinY(r) >= -10.0 && CGRectGetMinY(r) <= 95.0) {
-                    CGFloat a = r.size.width * r.size.height;
-                    if (a > bestArea) {
-                        bestArea = a;
-                        best = r;
+            BOOL skip = [cls hasPrefix:BMStr("BM")];
+            if (!skip) {
+                BOOL nameHit = ([cls containsString:BMStr("Island")] || [cls containsString:BMStr("DynamicIsland")]);
+                BOOL shapeHit = NO;
+                CGRect b0 = v.bounds;
+                CGRect r = CGRectZero;
+                if (nameHit) {
+                    r = [v convertRect:b0 toView:nil];
+                } else if (b0.size.width >= 110.0 && b0.size.width <= 340.0
+                           && b0.size.height >= 26.0 && b0.size.height <= 48.0
+                           && v.alpha > 0.9 && !v.hidden) {
+                    // 黑药丸特征：顶部、近全黑或圆角≈半高（避免抓白色卡片）
+                    CGRect cand = [v convertRect:b0 toView:nil];
+                    if (CGRectGetMinY(cand) >= -5.0 && CGRectGetMinY(cand) <= 62.0) {
+                        UIColor *c = v.backgroundColor;
+                        if (!c && v.layer.backgroundColor) c = [UIColor colorWithCGColor:v.layer.backgroundColor];
+                        CGFloat rr = 0.0, gg = 0.0, bb = 0.0, aa = 1.0;
+                        BOOL dark = NO;
+                        if (c && [c getRed:&rr green:&gg blue:&bb alpha:&aa]) {
+                            if (rr * 0.3 + gg * 0.6 + bb * 0.1 < 0.22) dark = YES;
+                        }
+                        BOOL capsule = (v.layer.cornerRadius >= b0.size.height / 2.0 - 2.0);
+                        if (dark || capsule) {
+                            shapeHit = YES;
+                            r = cand;
+                        }
+                    }
+                }
+                if (nameHit || shapeHit) {
+                    if (r.size.width >= 70.0 && r.size.width <= 420.0
+                        && r.size.height >= 22.0 && r.size.height <= 100.0
+                        && CGRectGetMinY(r) >= -10.0 && CGRectGetMinY(r) <= 95.0) {
+                        CGFloat a = r.size.width * r.size.height;
+                        if (a > bestArea) {
+                            bestArea = a;
+                            best = r;
+                            if (nameHit) _scanNameHits++;
+                            else _scanShapeHits++;
+                        }
                     }
                 }
             }
             NSArray *subs = v.subviews;
             NSUInteger n = subs.count;
-            for (NSUInteger i = 0; i < n && *budget > 0 && queue.count < 400; i++) {
+            for (NSUInteger i = 0; i < n && *budget > 0 && queue.count < 1200; i++) {
                 [queue addObject:[subs objectAtIndex:i]];
             }
         } @catch (id e) {
@@ -1811,14 +1844,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (wins.count == 0) return CGRectZero;
     CGRect best = CGRectZero;
     CGFloat bestArea = 0.0;
-    NSUInteger budget = 1800;
+    NSUInteger budget = 4200;
+    _scanNameHits = 0;
+    _scanShapeHits = 0;
     for (UIWindow *w in wins) {
         if (budget == 0) break;
         @try {
-            if (w.alpha < 0.01) continue;
-            NSString *wc = NSStringFromClass([w class]);
-            BOOL hinted = [wc containsString:BMStr("Island")];
-            if (!hinted && w.windowLevel < 1000.0) continue;   // 只扫状态栏层以上
+            if (w.alpha < 0.01 || w.hidden) continue;
             CGRect r = [self bestIslandRectInRoot:w budget:&budget];
             if (!CGRectIsEmpty(r)) {
                 CGFloat a = r.size.width * r.size.height;
@@ -1916,6 +1948,19 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             islandH = local.size.height * isc;
             islandY = local.origin.y + (local.size.height - islandH) / 2.0;
             islandCX = CGRectGetMidX(local);
+        }
+    }
+    if (!_islandRealNow) {
+        // 兜底：抓不到真实岛体时，按「实时活动会把岛撑宽」的经验补一段宽度，
+        // 保证录屏 / 放歌时两侧至少能看出来，不至于继续被岛体盖住
+        BOOL active = NO;
+        @try {
+            active = [UIScreen mainScreen].isCaptured || [self bmAudioPlaying];
+        } @catch (id e) {
+            active = NO;
+        }
+        if (active) {
+            islandW = MIN(islandW + 34.0, 230.0);
         }
     }
 

@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.42";
+static NSString *const kBMCURRENTVersion = @"0.4.43";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,10 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.43\n"
+        @"· 岛体识别再加「深色胶囊特征」：不再只认类名含 Island 的视图，顶部近全黑或圆角≈半高的胶囊也认\n"
+        @"· 扫描范围放开到所有可见窗口（原来只扫状态栏层以上，岛在普通窗口里就漏了），遍历预算提到 4200 节点\n"
+        @"· 自检「岛体来源」后面补扫描计数（类名命中/形状命中），便于判断是没抓到还是被抓错\n\n"
         @"0.4.42\n"
         @"· 灵动岛环改用「真实岛体」几何：直接读系统灵动岛视图，录屏 / 实时活动 / 放歌把岛撑宽时环跟着走\n"
         @"· 不再按固定 126×37 推算，岛变宽变高环同步贴合，不会压在岛体里面\n"
@@ -713,6 +717,7 @@ static NSString *BMSelfArch(NSString *path) {
     BOOL islandReal = [d boolForKey:@"BMIslandReal"];
     double islandW   = [d doubleForKey:@"BMIslandSizeW"];
     double islandH   = [d doubleForKey:@"BMIslandSizeH"];
+    NSString *scan   = [d stringForKey:@"BMIslandScan"];
     id enObj        = [d objectForKey:@"BMEnabledNow"];
     BOOL enabledNow = enObj ? [d boolForKey:@"BMEnabledNow"] : NO;
     double age      = (beat > 0.0) ? (CFAbsoluteTimeGetCurrent() - beat) : -1.0;
@@ -777,9 +782,9 @@ static NSString *BMSelfArch(NSString *path) {
         autoRec ? @"识别到" : @"未识别",
         autoPlay ? @"识别到" : @"未识别",
         autoExtra];
-    [t appendFormat:@"岛体来源：%@，实测 %.0f×%.0f\n\n",
+    [t appendFormat:@"岛体来源：%@，实测 %.0f×%.0f（扫描 类名/形状=%@）\n\n",
         islandReal ? @"真实灵动岛" : @"按屏宽推算",
-        islandW, islandH];
+        islandW, islandH, scan ?: @"—"];
 
     [t appendFormat:@"【日志末尾】%@\n%@\n\n", hasLog ? logPath : @"（文件不存在）", tail];
     [t appendString:@"【结论】\n"];
