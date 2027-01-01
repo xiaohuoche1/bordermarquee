@@ -121,6 +121,8 @@ extern const char *BMFullscreenHide;
 @interface BMPrefs : NSObject
 
 + (NSUserDefaults *)defaults;
+/// 从磁盘重新同步偏好（设置页在另一个进程改的值，靠它才读得到新值）
++ (void)refresh;
 + (BOOL)boolKey:(const char *)key default:(BOOL)def;
 + (NSInteger)intKey:(const char *)key default:(NSInteger)def;
 + (double)doubleKey:(const char *)key default:(double)def;

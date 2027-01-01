@@ -72,6 +72,14 @@ const char *BMIslandTopBar        = "BMIslandTopBar";
     return cached;
 }
 
++ (void)refresh {
+    // NSUserDefaults 对象会缓存：不主动同步，设置页改的开关在 SpringBoard
+    // 这边可能一直是旧值（岛环默认关，打开后不注销就不显示就是这个坑）。
+    NSString *suite = [NSString stringWithUTF8String:kBMSuiteName];
+    CFPreferencesSynchronize((__bridge CFStringRef)suite,
+                             kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+}
+
 + (BOOL)boolKey:(const char *)key default:(BOOL)def {
     NSNumber *n = [[self defaults] objectForKey:[NSString stringWithUTF8String:key]];
     return n ? n.boolValue : def;

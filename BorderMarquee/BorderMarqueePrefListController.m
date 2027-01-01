@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.44";
+static NSString *const kBMCURRENTVersion = @"0.4.45";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -371,6 +371,11 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.45\n"
+        @"· 修复部分机器「开了不显示」：灯带/岛环改挂自建窗口，不再被别的插件或系统窗口抢走\n"
+        @"· 设置改完立即生效，不用注销（偏好改走通知同步）\n"
+        @"· 录屏/听歌时岛环贴真实岛宽只外扩间隙，不再二次放大、下移\n"
+        @"· 修复动画约每 5 秒跳回起点\n\n"
         @"0.4.44\n"
         @"· 自适应改成「活动态参数」：开关打开后，一录屏或一放歌，环就换成你自己设的大小 / 间隙 / 左右 / 上下\n"
         @"· 不再猜系统灵动岛有多宽——环跟随你的设置在岛两侧同步加长，岛撑宽也不会被压在里面\n"
@@ -714,6 +719,8 @@ static NSString *BMSelfArch(NSString *path) {
     NSString *winCls= [d stringForKey:@"BMWinClass"];
     double winLvl   = [d doubleForKey:@"BMWinLevel"];
     BOOL attached   = [d boolForKey:@"BMAttached"];
+    BOOL islandVis  = [d boolForKey:@"BMIslandVisible"];
+    double topSafe  = [d doubleForKey:@"BMDeviceTopSafe"];
     id autoObj      = [d objectForKey:@"BMAutoOn"];
     BOOL autoOn     = autoObj ? [d boolForKey:@"BMAutoOn"] : YES;
     BOOL autoRec    = [d boolForKey:@"BMAutoRec"];
@@ -746,9 +753,9 @@ static NSString *BMSelfArch(NSString *path) {
     NSString *verdict;
     if (loaded) {
         if (attached)
-            verdict = @"插件已在 SpringBoard 里运行，并且灯带已挂到窗口上。\n如果屏幕还是不亮：检查「启用插件」是否打开、是不是处在全屏 App（全屏隐藏开着）、有没有落在夜间熄灭时段。";
+            verdict = @"插件已在 SpringBoard 里运行，灯带正在显示。\n如果屏幕上还是看不见：多半是被别的插件的高层窗口盖住，或灯带宽度/亮度调得太小。";
         else
-            verdict = @"插件已在 SpringBoard 里运行，但还没挂上灯带窗口。\n一般是刚重启还没进桌面，或当前界面拿不到可用窗口；回到桌面等 2 秒再看一次。";
+            verdict = @"插件已在 SpringBoard 里运行，但灯带当前被条件藏起来了。\n依次检查：启用开关、常态显示是不是「仅充电/仅通知」、显示范围、夜间熄灭时段、全屏 App 隐藏、是不是锁屏状态。改完不用注销，1 秒内生效。";
     } else {
         if (hasRR && !hasRL && !hasRH)
             verdict = @"文件落在真实根 /Library —— 这是隐根包被装进了无根越狱，注入器只会读 /var/jb，所以永远不会加载。\n处理：卸载后改装有根（rootless）包。";
@@ -782,7 +789,9 @@ static NSString *BMSelfArch(NSString *path) {
     [t appendFormat:@"加载次数：%ld 次，最近一次 %@\n", (long)loads, loadAgo];
     [t appendFormat:@"进程 PID：%ld，上报版本：%@\n", (long)pid, sbVer ?: @"—"];
     [t appendFormat:@"窗口数：%ld，顶层：%@（level %.0f）\n", (long)wins, winCls ?: @"—", winLvl];
-    [t appendFormat:@"灯带已挂载：%@，开关读数：%@\n", BMSelfMark(attached), enObj ? (enabledNow ? @"开" : @"关") : @"—"];
+    [t appendFormat:@"灯带正在显示：%@，岛环正在显示：%@，开关读数：%@，顶部安全区 %.0f\n",
+        BMSelfMark(attached), BMSelfMark(islandVis),
+        enObj ? (enabledNow ? @"开" : @"关") : @"—", topSafe];
     [t appendFormat:@"自适应避让：%@，录屏=%@ 听歌=%@，当前外扩 %.0fpt\n\n",
         autoOn ? @"开" : @"关",
         autoRec ? @"识别到" : @"未识别",

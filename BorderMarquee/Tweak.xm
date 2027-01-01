@@ -47,6 +47,19 @@ static NSString *BMStr(const char *c) {
 - (BOOL)isPlaying;
 @end
 
+/// 锁屏状态探测（运行期 respondsToSelector 校验，拿不到就走旧的层级猜测）
+@protocol BMLockProbe <NSObject>
++ (id)sharedInstance;
+- (BOOL)isUILocked;
+- (BOOL)isLockScreenVisible;
+@end
+
+/// 前台 App 探测：SpringBoard 的 _accessibilityFrontMostApplication
+@protocol BMFrontAppProbe <NSObject>
+- (id)_accessibilityFrontMostApplication;
+- (NSString *)bundleIdentifier;
+@end
+
 static SEL BMSel(const char *s) {
     return sel_registerName(s);
 }
@@ -338,14 +351,18 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 /// 用系统实测值代替机型白名单，新机型不需要再补型号。
 - (CGFloat)measuredTopSafeArea {
     UIWindow *w = self.window;
-    if (!w) {
+    CGFloat t = w ? w.safeAreaInsets.top : 0.0;
+    if (!isfinite(t) || t < 0.0) t = 0.0;
+    if (t < 20.0) {
+        // 宿主窗口 safeArea 不可信时（辅助窗为 0），取全屏窗口里最大的那个：
+        // 第一个可见窗口是谁完全看运气，不能拿它当机型判据。
         for (UIWindow *cand in [UIApplication sharedApplication].windows) {
-            if (!cand.hidden) { w = cand; break; }
+            if (cand.hidden || cand.bounds.size.height < 400.0) continue;
+            CGFloat ct = cand.safeAreaInsets.top;
+            if (isfinite(ct) && ct > t && ct <= 120.0) t = ct;
         }
     }
-    if (!w) return 0.0;
-    CGFloat t = w.safeAreaInsets.top;
-    if (!isfinite(t) || t < 0.0 || t > 120.0) return 0.0;
+    if (t > 120.0) return 0.0;
     return t;
 }
 
@@ -367,8 +384,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGRect b = self.bounds;
     if (b.size.width < 100.0 || b.size.height <= b.size.width) return NO; // 横屏刘海在侧边，不做凹口
     CGFloat t = [self measuredTopSafeArea];
-    // 刘海机型安全区约 47；灵动岛机型 59（另有岛环）、无刘海机型 20，都不开凹口
-    return (t >= 24.0 && t <= 56.0);
+    // 刘海机型安全区约 44-47；灵动岛 59（显示缩放时约 51-54，另有岛环）、
+    // 无刘海 20，都不开凹口。旧上限 56 会把缩放过的灵动岛机型误判成刘海。
+    return (t >= 24.0 && t <= 49.0);
 }
 
 /// 刘海半宽：按屏宽比例取，默认 38%，限制在 25 – 60% 且不超过「上半部分圆角之后」的可用宽度
@@ -1369,10 +1387,22 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     NSUInteger _diagTicks;
     CFAbsoluteTime _lastDiagAt;
     CFAbsoluteTime _lastPublishAt;
+    UIWindow *_overlayWindow;          // 自建覆盖窗口，不再寄生别人的窗口
+    int _prefsToken;
+    uint64_t _lastPrefsState;
+    CGRect _lastRealIslandRect;        // 真实岛体上次成功扫描结果（短时兜底）
+    CFAbsoluteTime _lastRealIslandAt;
+    CGSize _lastBorderSize;
+    CGSize _lastIslandSize;
+    BOOL _borderVisibleNow;
+    BOOL _islandVisibleNow;
+    CGFloat _deviceTopSafeArea;        // 竖屏实测最大顶部安全区（机型判据）
 }
 - (NSArray<UIWindow *> *)allWindows;
-- (BOOL)isOverlayHostCandidate:(UIWindow *)w;
-- (UIWindow *)topWindow;
+- (UIWindow *)overlayWindow;
+- (UIWindow *)mainWindow;
+- (BOOL)bmIsUILocked;
+- (BOOL)bmInForegroundApp;
 - (void)bmDiag:(NSString *)msg;
 @end
 
@@ -1384,6 +1414,22 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         instance = [[BMManager alloc] init];
     }
     return instance;
+}
+
+/// Darwin 通知通道是否触发：notify_post 只置 check 标志、不改 state，
+/// 只比 state 的旧写法收不到纯 post 的通知（设置页测试按钮就是纯 post）。
+/// 两种都认：check 标志或 state 变化。
+- (BOOL)bmChannelFired:(int)token lastState:(uint64_t *)last {
+    if (token == 0) return NO;
+    BOOL fired = NO;
+    int check = 0;
+    if (notify_check(token, &check) == NOTIFY_STATUS_OK && check) fired = YES;
+    uint64_t st = 0;
+    if (notify_get_state(token, &st) == NOTIFY_STATUS_OK && last && st != *last) {
+        *last = st;
+        fired = YES;
+    }
+    return fired;
 }
 
 - (void)start {
@@ -1410,16 +1456,27 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         notify_get_state(_jqFlashOffToken, &_jqFlashOffState);
     }
 
+    // 设置页改偏好走 Darwin 通知（Root.plist 每行都带 PostNotification）：
+    // NSUserDefaultsDidChangeNotification 只在本进程内发，设置页改的值收不到，
+    // 反而会被自己每 5 秒写的心跳触发，把动画反复重启。
+    _prefsToken = 0;
+    _lastPrefsState = 0;
+    if (notify_register_check("com.jiboteng.bordermarquee.prefsChanged", &_prefsToken) == NOTIFY_STATUS_OK) {
+        notify_get_state(_prefsToken, &_lastPrefsState);
+    }
+
+    // 清掉注册时可能带上的 check 标志，避免首轮轮询误触发
+    int dummyCheck = 0;
+    if (_testNotifyToken) notify_check(_testNotifyToken, &dummyCheck);
+    if (_jqFlashToken) notify_check(_jqFlashToken, &dummyCheck);
+    if (_jqFlashOffToken) notify_check(_jqFlashOffToken, &dummyCheck);
+    if (_prefsToken) notify_check(_prefsToken, &dummyCheck);
+
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     // 充电状态监听（target/selector，无 block）
     [nc addObserver:self
            selector:BMSel("onBatteryChanged:")
                name:UIDeviceBatteryStateDidChangeNotification
-             object:nil];
-    // 偏好变更即时刷新（不必等下一轮轮询）
-    [nc addObserver:self
-           selector:BMSel("onPrefsChanged:")
-               name:NSUserDefaultsDidChangeNotification
              object:nil];
 
     // 延迟首次轮询：等 SpringBoard 完成启动，避免在 dyld 初始化阶段触碰任何私有对象
@@ -1432,41 +1489,115 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [[NSRunLoop mainRunLoop] addTimer:_pollTimer forMode:NSRunLoopCommonModes];
 }
 
-/// 只允许挂载到「承载界面」的窗口：排除触控可视化、文本特效这类
-/// 层级极高的系统辅助窗（如 iOS 17 的 _LNSceneTouchVisualizerWindow，
-/// windowLevel 达 1e12），挂上去灯带就在看不见的地方，表现为「开了没反应」。
-- (BOOL)isOverlayHostCandidate:(UIWindow *)w {
-    if (!w || w.hidden) return NO;
-    if (!isfinite(w.alpha) || w.alpha <= 0.01) return NO;
-    if (!isfinite(w.windowLevel)) return NO;
-    if (w.windowLevel > 10000.0) return NO;
-    if (w.windowLevel < -1.0) return NO;
-    NSString *cls = NSStringFromClass([w class]);
-    if (!cls) return NO;
-    if ([cls containsString:BMStr("TouchVisualizer")]) return NO;
-    if ([cls containsString:BMStr("TextEffects")]) return NO;
-    if ([cls containsString:BMStr("Keyboard")]) return NO;
-    if (CGRectGetWidth(w.bounds) < 1.0 || CGRectGetHeight(w.bounds) < 1.0) return NO;
-    return YES;
+/// 辅助窗口类名：这些窗口不是承载界面的，层级再高也不能当判据/宿主。
+/// 旧版把灯带挂到「层级最高的窗口」上，别人装了截图/悬浮/状态栏插件，
+/// 或系统弹出横幅/录屏指示时，灯带就被抢到小尺寸、会隐藏、safeArea 为 0
+/// 的窗口上，表现为「开了不显示」；自己机器上窗口构成不同所以一直正常。
+- (BOOL)bmWindowClassIsAuxiliary:(NSString *)cls {
+    if (!cls) return YES;
+    static const char *bad[] = {
+        "TouchVisualizer", "TextEffects", "Keyboard", "SystemAperture",
+        "Recording", "Banner", "Bulletin", "ControlCenter",
+        "NotificationCenter", "Snapper", "Magnifier", "AssistiveTouch"
+    };
+    for (NSUInteger i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        if ([cls containsString:BMStr(bad[i])]) return YES;
+    }
+    return NO;
 }
 
-- (UIWindow *)topWindow {
-    // 汇总 UIApplication.windows 与各 UIWindowScene.windows：iOS 17 上后者更可靠
-    NSArray<UIWindow *> *all = [self allWindows];
-    UIWindow *win = nil;
-    for (UIWindow *w in all) {
-        if (![self isOverlayHostCandidate:w]) continue;
-        if (win == nil || w.windowLevel >= win.windowLevel) win = w;
+/// 主场景：前台、主屏、含全屏非辅助窗口的那个。灵动岛/录屏/横幅等
+/// 系统场景直接排除，不靠层级猜。
+- (UIWindowScene *)mainScene {
+    UIWindowScene *best = nil;
+    NSInteger bestScore = -1;
+    @try {
+        for (UIScene *sc in [[UIApplication sharedApplication] connectedScenes]) {
+            if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+            UIWindowScene *ws = (UIWindowScene *)sc;
+            if (ws.screen != [UIScreen mainScreen]) continue;
+            if (ws.activationState == UISceneActivationStateBackground ||
+                ws.activationState == UISceneActivationStateUnattached) continue;
+            NSInteger score = (ws.activationState == UISceneActivationStateForegroundActive) ? 40 : 10;
+            CGSize sceneSize = ws.coordinateSpace.bounds.size;
+            for (UIWindow *w in ws.windows) {
+                if (w == _overlayWindow) { score += 5; continue; }  // 稳定性加分，不靠它当选
+                NSString *cls = NSStringFromClass([w class]);
+                if ([self bmWindowClassIsAuxiliary:cls]) continue;
+                if (fabs(w.bounds.size.width - sceneSize.width) < 2.0 &&
+                    fabs(w.bounds.size.height - sceneSize.height) < 2.0) score += 30;
+                if ([cls containsString:BMStr("HomeScreen")] ||
+                    [cls containsString:BMStr("LockScreen")] ||
+                    [cls containsString:BMStr("CoverSheet")] ||
+                    [cls containsString:BMStr("SpringBoard")]) score += 20;
+            }
+            if (score > bestScore) { bestScore = score; best = ws; }
+        }
+    } @catch (id e) {
     }
-    if (win) return win;
+    return best;
+}
 
-    // 全部被过滤时退一步：取层级最低的可见窗口，至少不会落到 1e12 的辅助窗上
-    for (UIWindow *w in all) {
-        if (w.hidden) continue;
-        if (!isfinite(w.alpha) || w.alpha <= 0.01) continue;
+/// 自建覆盖窗口：灯带和岛环只挂这里，level 固定在状态栏之上、弹窗之下。
+/// 谁的窗口层级高都抢不走，也不会被宿主隐藏/裁剪。
+- (UIWindow *)overlayWindow {
+    UIWindowScene *scene = [self mainScene];
+    if (!_overlayWindow) {
+        if (scene) {
+            _overlayWindow = [[UIWindow alloc] initWithWindowScene:scene];
+        } else {
+            _overlayWindow = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        }
+        _overlayWindow.windowLevel = 1050.0;   // 状态栏 1000 之上，alert 2000 之下
+        _overlayWindow.backgroundColor = [UIColor clearColor];
+        _overlayWindow.opaque = NO;
+        _overlayWindow.userInteractionEnabled = NO;
+        _overlayWindow.clipsToBounds = NO;
+        _overlayWindow.hidden = YES;           // evaluateVisibility 决定显隐
+        BMDebugLog(BMStr("overlay window created scene=%@"),
+                   scene ? NSStringFromClass([scene class]) : BMStr("none"));
+    } else if (scene && _overlayWindow.windowScene != scene) {
+        UIWindowScene *cur = _overlayWindow.windowScene;
+        if (!cur || cur.activationState == UISceneActivationStateBackground ||
+            cur.activationState == UISceneActivationStateUnattached) {
+            _overlayWindow.windowScene = scene;
+            BMDebugLog(BMStr("overlay window moved to main scene"));
+        }
+    }
+    CGRect b = scene ? scene.coordinateSpace.bounds : [UIScreen mainScreen].bounds;
+    if (b.size.width > 0.0 && b.size.height > 0.0 &&
+        !CGRectEqualToRect(_overlayWindow.frame, b)) {
+        _overlayWindow.frame = b;
+    }
+    // 竖屏时记录设备顶部安全区最大值，作为刘海/灵动岛机型判据。
+    // 自建窗口在 SpringBoard 场景里 safeArea 可能为 0，所以也看其它全屏窗口。
+    if (_overlayWindow.bounds.size.height > _overlayWindow.bounds.size.width) {
+        CGFloat t = _overlayWindow.safeAreaInsets.top;
+        if (isfinite(t) && t > _deviceTopSafeArea && t <= 120.0) _deviceTopSafeArea = t;
+        if (_deviceTopSafeArea < 20.0) {
+            for (UIWindow *w in [self allWindows]) {
+                if (w == _overlayWindow || w.hidden) continue;
+                if (w.bounds.size.height <= w.bounds.size.width) continue;
+                if ([self bmWindowClassIsAuxiliary:NSStringFromClass([w class])]) continue;
+                CGFloat wt = w.safeAreaInsets.top;
+                if (isfinite(wt) && wt > _deviceTopSafeArea && wt <= 120.0) _deviceTopSafeArea = wt;
+            }
+        }
+    }
+    return _overlayWindow;
+}
+
+/// 主窗口（仅供层级兜底判断与自检显示）：主场景里全屏、非辅助、层级最低的。
+- (UIWindow *)mainWindow {
+    UIWindowScene *scene = [self mainScene];
+    UIWindow *win = nil;
+    NSArray<UIWindow *> *cands = scene ? scene.windows : [self allWindows];
+    for (UIWindow *w in cands) {
+        if (w == _overlayWindow || w.hidden || w.alpha <= 0.01) continue;
+        if ([self bmWindowClassIsAuxiliary:NSStringFromClass([w class])]) continue;
+        if (w.bounds.size.height < 400.0) continue;
         if (win == nil || w.windowLevel < win.windowLevel) win = w;
     }
-    // 没有可见窗口时返回 nil，由 poll 兜底判定为未就绪
     return win;
 }
 
@@ -1475,9 +1606,6 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [self evaluateVisibility];
 }
 
-- (void)onPrefsChanged:(NSNotification *)note {
-    _prefsDirty = YES;
-}
 
 - (void)refreshCharging {
     UIDevice *device = [UIDevice currentDevice];
@@ -1577,31 +1705,76 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 /// 层级是否处于锁屏界面（主屏图标 / Dock 出现即视为已解锁）
 - (BOOL)hierarchyIsLockScreen:(UIView *)root {
     if (!root) return NO;
+    // 旧版不看 hidden、谁先被遍历到谁说了算：主屏窗口层级里常驻着隐藏的
+    // 锁屏视图，遍历顺序不同结果就不同。现在只认可见的，且主屏标识优先。
+    BOOL sawLock = NO, sawHome = NO;
     NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
-    while (stack.count) {
+    NSInteger budget = 4000;
+    while (stack.count && budget-- > 0) {
         UIView *v = stack.lastObject;
         [stack removeLastObject];
-        NSString *name = NSStringFromClass(v.class);
-        if ([name containsString:BMStr("DockView")] ||
-            [name containsString:BMStr("IconListView")] ||
-            [name containsString:BMStr("AppLibrary")]) {
-            return NO;
-        }
-        if ([name containsString:BMStr("LockScreen")] ||
-            [name containsString:BMStr("AwayView")] ||
-            [name containsString:BMStr("Passcode")]) {
-            return YES;
+        if (!v.hidden && v.alpha > 0.01) {
+            NSString *name = NSStringFromClass(v.class);
+            if ([name containsString:BMStr("DockView")] ||
+                [name containsString:BMStr("IconListView")] ||
+                [name containsString:BMStr("AppLibrary")]) {
+                sawHome = YES;
+            } else if ([name containsString:BMStr("LockScreen")] ||
+                       [name containsString:BMStr("AwayView")] ||
+                       [name containsString:BMStr("Passcode")]) {
+                sawLock = YES;
+            }
+            if (sawHome) return NO;
         }
         [stack addObjectsFromArray:v.subviews];
     }
-    return NO;
+    return sawLock;
+}
+
+/// 是否锁屏：优先问系统锁屏管理器，拿不到再退回通知状态 + 层级猜测
+- (BOOL)bmIsUILocked {
+    @try {
+        Class c = objc_getClass("SBLockScreenManager");
+        if (c && [c respondsToSelector:BMSel("sharedInstance")]) {
+            id m = [(id<BMLockProbe>)c sharedInstance];
+            if (m && [m respondsToSelector:BMSel("isUILocked")]) {
+                return [(id<BMLockProbe>)m isUILocked];
+            }
+            if (m && [m respondsToSelector:BMSel("isLockScreenVisible")]) {
+                return [(id<BMLockProbe>)m isLockScreenVisible];
+            }
+        }
+    } @catch (id e) {
+    }
+    if (_locked) return YES;
+    return [self hierarchyIsLockScreen:[self mainWindow]];
+}
+
+/// 是否在前台 App 里：优先问 SpringBoard 的前台应用，拿不到再退回层级猜测。
+/// 旧版拿最高层窗口猜：宿主选错时在主屏也会判成前台 App，
+/// 开了「全屏 App 时隐藏」的人回主屏也看不见灯带。
+- (BOOL)bmInForegroundApp {
+    @try {
+        id sb = [UIApplication sharedApplication];
+        if ([sb respondsToSelector:BMSel("_accessibilityFrontMostApplication")]) {
+            id app = [(id<BMFrontAppProbe>)sb _accessibilityFrontMostApplication];
+            if (app && [app respondsToSelector:BMSel("bundleIdentifier")]) {
+                NSString *bid = [(id<BMFrontAppProbe>)app bundleIdentifier];
+                if (bid.length) return ![bid isEqualToString:BMStr("com.apple.springboard")];
+            }
+            if (!app) return NO;   // 没有前台 App = 在主屏/锁屏
+        }
+    } @catch (id e) {
+    }
+    return [self hierarchyIsForegroundApp:[self mainWindow]];
 }
 
 /// 层级里是否存在可见的主屏标识（Dock / 图标列表 / 资源库）
 - (BOOL)hierarchyHasVisibleHomeMarker:(UIView *)root {
     if (!root) return NO;
     NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
-    while (stack.count) {
+    NSInteger budget = 4000;
+    while (stack.count && budget-- > 0) {
         UIView *v = stack.lastObject;
         [stack removeLastObject];
         if (!v.hidden && v.alpha > 0.01) {
@@ -1653,7 +1826,12 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     [d setBool:[BMPrefs boolKey:kBMEnabled default:YES] forKey:BMStr("BMEnabledNow")];
     [d setBool:_inForegroundApp forKey:BMStr("BMFGNow")];
     [d setBool:_isLockScreen forKey:BMStr("BMLockNow")];
-    [d setBool:(_borderView != nil) forKey:BMStr("BMAttached")];
+    // 旧版只看 _borderView 是否存在：挂到隐藏窗口上也报「已挂载」，自检误导人。
+    [d setBool:_borderVisibleNow forKey:BMStr("BMAttached")];
+    [d setBool:_islandVisibleNow forKey:BMStr("BMIslandVisible")];
+    [d setDouble:_deviceTopSafeArea forKey:BMStr("BMDeviceTopSafe")];
+    [d setObject:(_overlayWindow ? NSStringFromClass([_overlayWindow class]) : BMStr("-"))
+          forKey:BMStr("BMOverlayClass")];
     [d setDouble:(win ? win.windowLevel : -1.0) forKey:BMStr("BMWinLevel")];
     [d setBool:[BMPrefs boolKey:BMIslandAuto default:YES] forKey:BMStr("BMAutoOn")];
     [d setBool:_autoRecNow forKey:BMStr("BMAutoRec")];
@@ -1679,10 +1857,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (void)poll:(NSTimer *)timer {
-    UIWindow *win = [self topWindow];
-    // SpringBoard 尚未就绪 / 无可见窗口：不附着、不触碰任何私有对象
+    [BMPrefs refresh];
+    if ([self bmChannelFired:_prefsToken lastState:&_lastPrefsState]) {
+        _prefsDirty = YES;
+    }
+    UIWindow *win = [self overlayWindow];
     if (!win) {
-        [self bmDiag:BMStr("no visible window")];
+        [self bmDiag:BMStr("no overlay window")];
         [self publishStatusWithWindow:nil];
         [self detachOverlay];
         return;
@@ -1690,41 +1871,28 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
     [self refreshLockState];
     [self refreshCharging];
-    _isLockScreen = [self hierarchyIsLockScreen:win];
-    @try {
-        _inForegroundApp = [self hierarchyIsForegroundApp:win];
-    } @catch (id e) {
-        _inForegroundApp = NO;
-    }
+    _isLockScreen = [self bmIsUILocked];
+    _screenOff = _isLockScreen;
+    _inForegroundApp = !_isLockScreen && [self bmInForegroundApp];
+    // 录屏/听歌状态每轮都更新：旧版只在算岛框时更新，岛环没开或被门槛
+    // 挡掉时自检面板里一直是旧值，拿它排查录屏问题会走偏。
+    _autoRecNow = [self bmScreenRecording];
+    _autoPlayNow = [self bmAudioPlaying];
 
     BOOL bannerNow = [self anyBannerVisible];
     // 设置页测试按钮：state 变了就当作一次通知
-    if (_testNotifyToken != 0) {
-        uint64_t st = 0;
-        if (notify_get_state(_testNotifyToken, &st) == NOTIFY_STATUS_OK) {
-            if (st != _lastTestState) {
-                _lastTestState = st;
-                [self flashForNotification];
-                bannerNow = NO;   // 用通知点亮路径，不污染横幅检测状态
-            }
-        }
+    if ([self bmChannelFired:_testNotifyToken lastState:&_lastTestState]) {
+        [self flashForNotification];
+        bannerNow = NO;   // 用通知点亮路径，不污染横幅检测状态
     }
     // 季伯快捷联动：收到"亮"就亮一圈，收到"灭"就立刻收
-    if (_jqFlashToken != 0) {
-        uint64_t st = 0;
-        if (notify_get_state(_jqFlashToken, &st) == NOTIFY_STATUS_OK && st != _jqFlashState) {
-            _jqFlashState = st;
-            [self flashForSeconds:1.0];
-            bannerNow = NO;
-        }
+    if ([self bmChannelFired:_jqFlashToken lastState:&_jqFlashState]) {
+        [self flashForSeconds:1.0];
+        bannerNow = NO;
     }
-    if (_jqFlashOffToken != 0) {
-        uint64_t st = 0;
-        if (notify_get_state(_jqFlashOffToken, &st) == NOTIFY_STATUS_OK && st != _jqFlashOffState) {
-            _jqFlashOffState = st;
-            _notifyUntil = 0;
-            _prefsDirty = YES;      // 下一轮渲染立刻按"未点亮"重画
-        }
+    if ([self bmChannelFired:_jqFlashOffToken lastState:&_jqFlashOffState]) {
+        _notifyUntil = 0;
+        _prefsDirty = YES;      // 下一轮渲染立刻按"未点亮"重画
     }
     if (bannerNow && !_lastBannerSeen) {
         [self flashForNotification];
@@ -1732,13 +1900,15 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     _lastBannerSeen = bannerNow;
 
     BOOL en = [BMPrefs boolKey:kBMEnabled default:YES];
-    [self bmDiag:[NSString stringWithFormat:BMStr("win=%@ lvl=%.0f alpha=%.2f enabled=%d fg=%d lock=%d wins=%lu"),
-                   NSStringFromClass([win class]), win.windowLevel, win.alpha,
+    UIWindow *main = [self mainWindow];
+    [self bmDiag:[NSString stringWithFormat:BMStr("main=%@ lvl=%.0f enabled=%d fg=%d lock=%d wins=%lu topSafe=%.0f"),
+                   main ? NSStringFromClass([main class]) : BMStr("-"),
+                   main ? main.windowLevel : -1.0,
                    (int)en, (int)_inForegroundApp, (int)_isLockScreen,
-                   (unsigned long)[self allWindows].count]];
+                   (unsigned long)[self allWindows].count, _deviceTopSafeArea]];
 
     [self evaluateVisibility];
-    [self publishStatusWithWindow:win];
+    [self publishStatusWithWindow:main];
 }
 
 - (void)flashForSeconds:(double)seconds {
@@ -1759,14 +1929,14 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 - (void)ensureOverlayAttached {
-    UIWindow *win = [self topWindow];
+    UIWindow *win = [self overlayWindow];
     if (!win) return;
 
     if (!_borderView) {
         _borderView = [[BMBorderView alloc] initWithFrame:win.bounds];
         _borderView.userInteractionEnabled = NO;
-        BMDebugLog(BMStr("overlay attached to %@ bounds=%.0fx%.0f"),
-                   NSStringFromClass([win class]), win.bounds.size.width, win.bounds.size.height);
+        BMDebugLog(BMStr("border view in own overlay window bounds=%.0fx%.0f"),
+                   win.bounds.size.width, win.bounds.size.height);
     }
     if (_borderView.superview != win) {
         [win addSubview:_borderView];
@@ -1787,7 +1957,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         (*budget)--;
         @try {
             NSString *cls = NSStringFromClass([v class]);
-            BOOL skip = [cls hasPrefix:BMStr("BM")];
+            // 隐藏/近透明的视图不算岛体：旧版类名命中不看 hidden，
+            // 会把隐藏的岛容器当真实岛体，尺寸全错。
+            BOOL skip = [cls hasPrefix:BMStr("BM")] || v.hidden || v.alpha < 0.05;
             if (!skip) {
                 BOOL nameHit = ([cls containsString:BMStr("Island")] || [cls containsString:BMStr("DynamicIsland")]);
                 BOOL shapeHit = NO;
@@ -1795,8 +1967,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                 CGRect r = CGRectZero;
                 if (nameHit) {
                     r = [v convertRect:b0 toView:nil];
-                } else if (b0.size.width >= 110.0 && b0.size.width <= 340.0
-                           && b0.size.height >= 26.0 && b0.size.height <= 48.0
+                } else if (b0.size.width >= 110.0 && b0.size.width <= 380.0
+                           && b0.size.height >= 26.0 && b0.size.height <= 64.0
                            && v.alpha > 0.9 && !v.hidden) {
                     // 黑药丸特征：顶部、近全黑或圆角≈半高（避免抓白色卡片）
                     CGRect cand = [v convertRect:b0 toView:nil];
@@ -1840,31 +2012,48 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return best;
 }
 
-/// 真实岛体矩形（屏幕坐标）：扫状态栏层以上的窗口，找含 Island 的最大视图
+/// 真实岛体矩形（屏幕坐标）：先扫灵动岛/状态栏/录屏这类优先窗口，
+/// 扫不到再扫其余窗口；再扫不到用 2.5 秒内上次成功的结果兜底。
+/// 旧版按窗口顺序共享一份预算：图标多、插件多的机器预算先被主屏层级
+/// 吃完，轮不到灵动岛窗口；且每秒重扫无兜底，环尺寸一秒一跳。
 - (CGRect)realIslandRectInScreen {
     NSArray<UIWindow *> *wins = [self allWindows];
-    if (wins.count == 0) return CGRectZero;
-    CGRect best = CGRectZero;
-    CGFloat bestArea = 0.0;
-    NSUInteger budget = 4200;
     _scanNameHits = 0;
     _scanShapeHits = 0;
-    for (UIWindow *w in wins) {
-        if (budget == 0) break;
-        @try {
-            if (w.alpha < 0.01 || w.hidden) continue;
-            CGRect r = [self bestIslandRectInRoot:w budget:&budget];
-            if (!CGRectIsEmpty(r)) {
-                CGFloat a = r.size.width * r.size.height;
-                if (a > bestArea) {
-                    bestArea = a;
-                    best = r;
+    CGRect best = CGRectZero;
+    CGFloat bestArea = 0.0;
+    for (NSInteger pass = 0; pass < 2 && CGRectIsEmpty(best); pass++) {
+        NSUInteger budget = (pass == 0) ? 3000 : 2500;
+        for (UIWindow *w in wins) {
+            if (budget == 0) break;
+            if (w == _overlayWindow) continue;
+            @try {
+                if (w.alpha < 0.01 || w.hidden) continue;
+                NSString *cls = NSStringFromClass([w class]);
+                BOOL priority = ([cls containsString:BMStr("Aperture")] ||
+                                 [cls containsString:BMStr("Island")] ||
+                                 [cls containsString:BMStr("StatusBar")] ||
+                                 [cls containsString:BMStr("Recording")]);
+                if ((pass == 0) != priority) continue;
+                CGRect r = [self bestIslandRectInRoot:w budget:&budget];
+                if (!CGRectIsEmpty(r)) {
+                    CGFloat a = r.size.width * r.size.height;
+                    if (a > bestArea) { bestArea = a; best = r; }
                 }
+            } @catch (id e) {
             }
-        } @catch (id e) {
         }
     }
-    return best;
+    if (!CGRectIsEmpty(best)) {
+        _lastRealIslandRect = best;
+        _lastRealIslandAt = CFAbsoluteTimeGetCurrent();
+        return best;
+    }
+    if (!CGRectIsEmpty(_lastRealIslandRect) &&
+        CFAbsoluteTimeGetCurrent() - _lastRealIslandAt < 2.5) {
+        return _lastRealIslandRect;
+    }
+    return CGRectZero;
 }
 
 /// 录屏判定：UIScreen 捕获标志 + 系统录屏指示窗口（一直存在，靠 hidden/alpha 区分）
@@ -1909,29 +2098,28 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return NO;
 }
 
-/// 灵动岛环：只有灵动岛机型（竖屏、顶部安全区 ≥ 55）才挂；
-/// 几何用「屏宽等比」推算岛体尺寸，再外扩间隙与半个线宽作为视图框。
+/// 灵动岛环几何：优先贴真实岛体（录屏/听歌时岛变宽，环跟着变宽），
+/// 扫不到才按固定岛体尺寸推算。活动态参数只在推算时缩放，
+/// 贴真实岛时只换间隙/偏移——旧版真实岛宽已展开又乘 1.35 倍，
+/// 环比岛大出一大圈，顶部被钳到 0 后整环下移约 7.5pt。
 - (CGRect)islandFrameInWindow:(UIWindow *)win lineWidth:(CGFloat)width {
     if (!win) return CGRectZero;
     CGRect b = win.bounds;
     if (b.size.width <= 0.0 || b.size.height <= 0.0) return CGRectZero;
     if (b.size.width > b.size.height) return CGRectZero;   // 横屏不画
-    CGFloat top = win.safeAreaInsets.top;
-    if (!isfinite(top) || top < 55.0) return CGRectZero;   // 刘海 47 / 无刘海 20 一律不画
 
-    CGFloat scale = b.size.width / 393.0;                  // 以 iPhone 14 Pro 为基准
     CGFloat isc = [BMPrefs doubleKey:BMIslandScale default:1.0];
     if (!isfinite(isc) || isc <= 0.0) isc = 1.0;
     if (isc < 0.7) isc = 0.7;
     if (isc > 1.5) isc = 1.5;
-    CGFloat islandW = 126.0 * scale * isc;
-    CGFloat islandH = 37.3 * scale * isc;
-    CGFloat islandY = 11.0 * scale;
+    // 岛体尺寸以 pt 计各机型基本一致，不要按屏宽等比放大
+    // （旧版 Pro Max 推算出 138pt 宽，真实岛约 126pt）。
+    CGFloat islandW = 126.0 * isc;
+    CGFloat islandH = 37.3 * isc;
+    CGFloat islandY = 11.0;
     CGFloat islandCX = b.size.width / 2.0;
     _islandRealNow = NO;
 
-    // 优先用真实岛体：录屏 / 实时活动 / 放歌时灵动岛会变宽变高，
-    // 环必须贴着真实的岛走，而不是按固定尺寸推算
     CGRect real = [self realIslandRectInScreen];
     if (!CGRectIsEmpty(real)) {
         CGRect local = real;
@@ -1952,6 +2140,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             islandCX = CGRectGetMidX(local);
         }
     }
+    if (!_islandRealNow) {
+        // 没扫到真实岛时才用安全区判机型：灵动岛 59（显示缩放约 51-54），
+        // 刘海 44-47、无刘海 20。旧门槛 55 会挡掉缩放过的灵动岛机型，
+        // 且宿主窗口选错时 safeArea 为 0，岛环直接消失。
+        CGFloat top = MAX(win.safeAreaInsets.top, _deviceTopSafeArea);
+        if (!isfinite(top) || top < 50.0) return CGRectZero;
+    }
 
     CGFloat gap = [BMPrefs doubleKey:BMIslandGap default:2.0];
     if (!isfinite(gap) || gap < 0.0) gap = 0.0;
@@ -1965,55 +2160,55 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (dy < -10.0) dy = -10.0;
     if (dy > 10.0) dy = 10.0;
 
-    // 活动态套用：开关打开后，一旦识别到录屏 / 正在放音频，
-    // 就把环换成用户自己设定的「活动态」参数（大小 / 间隙 / 左右 / 上下），
-    // 不猜系统岛有多宽，全部交给用户定
-    _autoExtraNow = 0.0;
-    _autoRecNow = NO;
-    _autoPlayNow = NO;
+    // 活动态（录屏/听歌，状态由 poll 每轮更新）：间隙/偏移整套替换常态的，
+    // 不叠加（旧版 dx+ax、gap 取 MAX，调起来互相干扰）；
+    // 大小倍率只用于推算岛体时，贴真实岛时不再缩放。
     _actAppliedNow = NO;
-    if ([BMPrefs boolKey:BMIslandAuto default:YES]) {
-        BOOL rec = [self bmScreenRecording];
-        BOOL play = [self bmAudioPlaying];
-        _autoRecNow = rec;
-        _autoPlayNow = play;
-        if (rec || play) {
+    _autoExtraNow = 0.0;
+    if ([BMPrefs boolKey:BMIslandAuto default:YES] && (_autoRecNow || _autoPlayNow)) {
+        CGFloat ag = [BMPrefs doubleKey:BMIslandActGap default:10.0];
+        if (!isfinite(ag) || ag < 0.0) ag = 0.0;
+        if (ag > 40.0) ag = 40.0;
+        CGFloat ax = [BMPrefs doubleKey:BMIslandActOffsetX default:0.0];
+        if (!isfinite(ax)) ax = 0.0;
+        if (ax < -40.0) ax = -40.0;
+        if (ax > 40.0) ax = 40.0;
+        CGFloat ay = [BMPrefs doubleKey:BMIslandActOffsetY default:0.0];
+        if (!isfinite(ay)) ay = 0.0;
+        if (ay < -10.0) ay = -10.0;
+        if (ay > 10.0) ay = 10.0;
+        gap = ag;
+        dx = ax;
+        dy = ay;
+        if (!_islandRealNow) {
             CGFloat as = [BMPrefs doubleKey:BMIslandActScale default:1.35];
             if (!isfinite(as) || as <= 0.0) as = 1.35;
             if (as < 0.7) as = 0.7;
             if (as > 2.0) as = 2.0;
-            CGFloat ag = [BMPrefs doubleKey:BMIslandActGap default:10.0];
-            if (!isfinite(ag) || ag < 0.0) ag = 0.0;
-            if (ag > 40.0) ag = 40.0;
-            CGFloat ax = [BMPrefs doubleKey:BMIslandActOffsetX default:0.0];
-            if (!isfinite(ax)) ax = 0.0;
-            if (ax < -40.0) ax = -40.0;
-            if (ax > 40.0) ax = 40.0;
-            CGFloat ay = [BMPrefs doubleKey:BMIslandActOffsetY default:0.0];
-            if (!isfinite(ay)) ay = 0.0;
-            if (ay < -10.0) ay = -10.0;
-            if (ay > 10.0) ay = 10.0;
-
-            // 以岛体中心为基准整体放大，两侧同步加长
+            // 岛展开主要是变宽、高基本不变：宽全倍率，高只跟一小部分
+            CGFloat hs = 1.0 + (as - 1.0) * 0.25;
+            if (hs < 0.85) hs = 0.85;
+            if (hs > 1.25) hs = 1.25;
+            CGFloat oldH = islandH;
             islandW *= as;
-            islandH *= as;
-            islandCX += ax;
-            islandY += ay;
-            islandY += (1.0 - as) * islandH / (2.0 * as);   // 放大时保持垂直居中
-            gap = MAX(gap, ag);
-            _actAppliedNow = YES;
-            _autoExtraNow = ag;
+            islandH *= hs;
+            islandY += (oldH - islandH) / 2.0;   // 保持垂直居中
         }
+        _actAppliedNow = YES;
+        _autoExtraNow = gap;
     }
 
     _islandWNow = islandW;
     _islandHNow = islandH;
     CGFloat pad = gap + width / 2.0;
+    // 间隙大到环顶会越过屏幕时，均匀收小 pad 保持上下对称，
+    // 不要把 frame.y 钳到 0 让整环下移（旧版活动态默认就下移约 7.5pt）。
+    CGFloat maxPad = islandY + dy;
+    if (pad > maxPad && maxPad > width / 2.0) pad = maxPad;
     CGRect f = CGRectMake(islandCX + dx - islandW / 2.0 - pad,
                           islandY + dy - pad,
                           islandW + pad * 2.0,
                           islandH + pad * 2.0);
-    // 顶边不得越过屏幕，避免环被窗口裁掉一半
     if (f.origin.y < 0.0) f.origin.y = 0.0;
     if (!isfinite(f.size.width) || f.size.width < 8.0) return CGRectZero;
     return f;
@@ -2089,7 +2284,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     else if (scope == 2) scopeOK = _isLockScreen;
 
     BOOL lowFlash = [BMPrefs boolKey:kBMLowPowerFlash default:YES] && _lowPower;
-    UIWindow *win = [self topWindow];
+    UIWindow *win = [self overlayWindow];
 
     // ---------- 主边框 ----------
     BOOL show = enabled && scopeOK && !nightOff;
@@ -2106,8 +2301,16 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
     if (!show || !win) {
         [self detachBorder];
+        _borderVisibleNow = NO;
+        _lastBorderSize = CGSizeZero;
     } else {
         [self ensureOverlayAttached];
+        // 尺寸变了（旋转/分屏）虚线周长和动画都要重算，configChanged 不含尺寸
+        if (!CGSizeEqualToSize(_borderView.bounds.size, _lastBorderSize)) {
+            _lastBorderSize = _borderView.bounds.size;
+            _prefsDirty = YES;
+        }
+        _borderVisibleNow = YES;
         _borderView.forceFlash = lowFlash;
         _borderView.nightDimmed = nightDim;
         _borderView.notifyActive = notifyActive;
@@ -2124,7 +2327,14 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     BOOL islandOn = [BMPrefs boolKey:BMIslandEnabled default:NO];
     BOOL islandShow = enabled && islandOn && !nightOff;
     [self syncIslandOverlay:islandShow win:win];
+    _islandVisibleNow = (islandShow && _islandView && _islandView.superview != nil);
+    if (!_islandVisibleNow) _lastIslandSize = CGSizeZero;
     if (islandShow && _islandView) {
+        // 岛变宽/变窄后虚线间隙和动画周长是按旧尺寸算的，必须重载
+        if (!CGSizeEqualToSize(_islandView.bounds.size, _lastIslandSize)) {
+            _lastIslandSize = _islandView.bounds.size;
+            _prefsDirty = YES;
+        }
         _islandView.forceFlash = lowFlash;
         _islandView.nightDimmed = nightDim;
         _islandView.notifyActive = notifyActive;
@@ -2134,6 +2344,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         _islandView.hidden = NO;
     }
 
+    if (_overlayWindow) {
+        _overlayWindow.hidden = !(_borderVisibleNow || _islandVisibleNow);
+    }
     _prefsDirty = NO;
 }
 
@@ -2145,13 +2358,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.44 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.45 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.44") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.45") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];
