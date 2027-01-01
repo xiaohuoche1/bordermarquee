@@ -178,6 +178,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>亮度（0.20–1.00）</string>
+			<key>footerText</key>
+			<string>整圈灯带的明暗，1.00 最亮。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>1.0</real>
@@ -195,6 +203,14 @@
 			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>光晕（0–1）</string>
+			<key>footerText</key>
+			<string>灯珠周围柔光的强弱，呼吸/静止等灯效最明显。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -228,6 +244,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>灯带宽度（1–12pt）</string>
+			<key>footerText</key>
+			<string>边框灯条的粗细。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>4.0</real>
@@ -248,6 +272,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>圆角（0–40pt）</string>
+			<key>footerText</key>
+			<string>0 = 跟随屏幕真实曲率；调大四角更圆。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -258,7 +290,7 @@
 			<key>label</key>
 			<string>圆角 0=跟随屏幕</string>
 			<key>max</key>
-			<real>60.0</real>
+			<real>40.0</real>
 			<key>min</key>
 			<real>0.0</real>
 			<key>showValue</key>
@@ -279,6 +311,14 @@
 			<string>刘海屏灯带绕行</string>
 			<key>PostNotification</key>
 			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>刘海宽度（25–60%）</string>
+			<key>footerText</key>
+			<string>灯带绕刘海时，凹口宽度占屏宽的比例。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -316,6 +356,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>顶部下移（0–80pt）</string>
+			<key>footerText</key>
+			<string>顶部灯带往下挪，避开刘海/灵动岛；0 = 不下移。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -333,6 +381,14 @@
 			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>速度（0–1）</string>
+			<key>footerText</key>
+			<string>流动类灯效的滚动快慢。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -474,6 +530,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>夜间开始（0–23 时）</string>
+			<key>footerText</key>
+			<string>几点开始熄灭（整点）。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>23.0</real>
@@ -491,6 +555,14 @@
 			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>夜间结束（0–23 时）</string>
+			<key>footerText</key>
+			<string>几点恢复显示（整点）。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -550,6 +622,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>通知亮起时长（1–15 秒）</string>
+			<key>footerText</key>
+			<string>来通知时整圈亮几秒。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>5.0</real>
@@ -580,7 +660,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>只对灵动岛机型有效。打开「录屏 / 听歌时自动换活动态参数」后，一旦开始录屏或播放音乐，环就整套换成下面四个「活动态」参数（间隙 / 左右 / 上下是替换常规值，不与常规叠加）；没有录屏和音乐时仍用上面的常规参数。</string>
+			<string>只对灵动岛机型有效。环会自动贴合灵动岛真实尺寸：录屏/听歌变宽、长按展开成大卡片都会跟着变。下面滑条只管大小比例、离岛距离和位置微调。</string>
 			<key>label</key>
 			<string>灵动岛</string>
 		</dict>
@@ -600,107 +680,11 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>footerText</key>
-			<string>开启后，录屏或正在播放音频时，岛环会自动往外让开几 pt，不压系统指示和内容。</string>
-			<key>key</key>
-			<string>BMIslandAuto</string>
+			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>录屏 / 听歌时自动换活动态参数</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.bordermarquee.prefsChanged</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>1.35</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMIslandActScale</string>
-			<key>label</key>
-			<string>活动态大小 70–200%</string>
-			<key>min</key>
-			<real>0.7</real>
-			<key>max</key>
-			<real>2.0</real>
-			<key>PostNotification</key>
-			<string>com.jiboteng.bordermarquee.prefsChanged</string>
-			<key>showValue</key>
-			<true/>
+			<string>岛环大小（70–150%）</string>
 			<key>footerText</key>
-			<string>活动态下的放大倍率。贴到真实岛体时这一项不生效（环直接按岛体本身算），想让环离岛远一点请调下面的「活动态间隙」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>10.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMIslandActGap</string>
-			<key>label</key>
-			<string>活动态间隙 0–40pt</string>
-			<key>min</key>
-			<real>0.0</real>
-			<key>max</key>
-			<real>40.0</real>
-			<key>PostNotification</key>
-			<string>com.jiboteng.bordermarquee.prefsChanged</string>
-			<key>showValue</key>
-			<true/>
-			<key>footerText</key>
-			<string>活动态下环与岛体之间留出的间隙，单位 pt。数值越大环离岛越远，0 就是紧贴。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>0.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMIslandActOffsetX</string>
-			<key>label</key>
-			<string>活动态左右 ±40pt</string>
-			<key>min</key>
-			<real>-40.0</real>
-			<key>max</key>
-			<real>40.0</real>
-			<key>PostNotification</key>
-			<string>com.jiboteng.bordermarquee.prefsChanged</string>
-			<key>showValue</key>
-			<true/>
-			<key>footerText</key>
-			<string>活动态下把整个环左右平移，负值向左、正值向右，单位 pt。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>default</key>
-			<real>0.0</real>
-			<key>defaults</key>
-			<string>com.jiboteng.bordermarquee</string>
-			<key>key</key>
-			<string>BMIslandActOffsetY</string>
-			<key>label</key>
-			<string>活动态上下 ±10pt</string>
-			<key>min</key>
-			<real>-10.0</real>
-			<key>max</key>
-			<real>10.0</real>
-			<key>PostNotification</key>
-			<string>com.jiboteng.bordermarquee.prefsChanged</string>
-			<key>showValue</key>
-			<true/>
-			<key>footerText</key>
-			<string>活动态下把整个环上下平移，负值向上、正值向下，单位 pt。</string>
+			<string>环相对灵动岛的大小，1.00 = 正好贴合。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -712,7 +696,7 @@
 			<key>key</key>
 			<string>BMIslandScale</string>
 			<key>label</key>
-			<string>大小 70–150%</string>
+			<string>岛环大小 70–150%</string>
 			<key>max</key>
 			<real>1.5</real>
 			<key>min</key>
@@ -724,6 +708,42 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>岛环间隙（0–8pt）</string>
+			<key>footerText</key>
+			<string>环离灵动岛边缘的距离。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>2.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandGap</string>
+			<key>label</key>
+			<string>岛环间隙 0–8pt</string>
+			<key>max</key>
+			<real>8.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>showValue</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>岛环左右微调（±40pt）</string>
+			<key>footerText</key>
+			<string>环偏左/偏右时挪，正数往右。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -732,7 +752,7 @@
 			<key>key</key>
 			<string>BMIslandOffsetX</string>
 			<key>label</key>
-			<string>左右 ±40pt</string>
+			<string>岛环左右微调 ±40pt</string>
 			<key>max</key>
 			<real>40.0</real>
 			<key>min</key>
@@ -744,6 +764,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>岛环上下微调（±10pt）</string>
+			<key>footerText</key>
+			<string>环偏上/偏下时挪，正数往下。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
 			<real>0.0</real>
@@ -752,7 +780,7 @@
 			<key>key</key>
 			<string>BMIslandOffsetY</string>
 			<key>label</key>
-			<string>上下 ±10pt</string>
+			<string>岛环上下微调 ±10pt</string>
 			<key>max</key>
 			<real>10.0</real>
 			<key>min</key>
@@ -761,6 +789,50 @@
 			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>footerText</key>
+			<string>开启后，录屏或播放音乐时岛环自动离岛远一点（用下面的「录屏/听歌时间隙」），不压系统指示。大小和左右/上下微调不变。</string>
+			<key>key</key>
+			<string>BMIslandAuto</string>
+			<key>label</key>
+			<string>录屏 / 听歌时加大间隙</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>录屏/听歌时间隙（0–20pt）</string>
+			<key>footerText</key>
+			<string>录屏或放歌时环离岛的距离，代替上面的「岛环间隙」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>6.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.bordermarquee</string>
+			<key>key</key>
+			<string>BMIslandActGap</string>
+			<key>label</key>
+			<string>录屏/听歌时间隙 0–20pt</string>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>20.0</real>
+			<key>PostNotification</key>
+			<string>com.jiboteng.bordermarquee.prefsChanged</string>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -784,7 +856,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>季伯灯 · 0.4.45 · 适配 iOS 15.0 – 17.3.1</string>
+			<string>季伯灯 · 0.4.47 · 适配 iOS 15.0 – 17.3.1</string>
 			<key>label</key>
 			<string>关于</string>
 		</dict>

@@ -66,7 +66,7 @@ static UIBezierPath *BMPreviewNotchPath(CGRect R, CGFloat r, CGFloat nw, CGFloat
 @end
 
 static NSString *const kBMLastSeenVersionKey = @"BMLastSeenVersion";
-static NSString *const kBMCURRENTVersion = @"0.4.45";
+static NSString *const kBMCURRENTVersion = @"0.4.47";
 static BOOL bmChangelogPresented = NO;
 
 @implementation BorderMarqueePrefListController
@@ -107,11 +107,18 @@ static BOOL bmChangelogPresented = NO;
     if ([key isEqual:@"BMNotchWidth"]) {
         return [defs boolForKey:@"BMNotchWrap"];
     }
-    // 灵动岛的大小 / 位置微调：开关打开后才出现
-    if ([key isEqual:@"BMIslandScale"] || [key isEqual:@"BMIslandOffsetX"] ||
-        [key isEqual:@"BMIslandOffsetY"]) {
+    // 灵动岛参数：岛环开关打开后才出现；活动间隙还要「加大间隙」开着
+    if ([key isEqual:@"BMIslandScale"] || [key isEqual:@"BMIslandGap"] ||
+        [key isEqual:@"BMIslandOffsetX"] || [key isEqual:@"BMIslandOffsetY"] ||
+        [key isEqual:@"BMIslandAuto"]) {
         id ie = [defs objectForKey:@"BMIslandEnabled"];
         return ie ? [ie boolValue] : NO;
+    }
+    if ([key isEqual:@"BMIslandActGap"]) {
+        id ie = [defs objectForKey:@"BMIslandEnabled"];
+        if (!(ie ? [ie boolValue] : NO)) return NO;
+        id au = [defs objectForKey:@"BMIslandAuto"];
+        return au ? [au boolValue] : YES;
     }
     return YES;
 }
@@ -371,6 +378,12 @@ static BOOL bmChangelogPresented = NO;
 
 - (void)showChangelog {
     NSString *text =
+        @"0.4.47\n"
+        @"· 设置页每个滑条都加了名称和说明，不再是一排看不懂的滑杆\n"
+        @"· 灵动岛参数精简：删掉活动态大小/左右/上下三个没用滑条，录屏/听歌只换间隙；补上一直缺的「岛环间隙」滑条\n\n"
+        @"0.4.46\n"
+        @"· 灵动岛长按展开成大卡片时，岛环跟着放大贴合大卡片（含圆角），不再缩在卡片中间\n"
+        @"· 岛环展开/收起跟随提速到 0.5 秒内\n\n"
         @"0.4.45\n"
         @"· 修复部分机器「开了不显示」：灯带/岛环改挂自建窗口，不再被别的插件或系统窗口抢走\n"
         @"· 设置改完立即生效，不用注销（偏好改走通知同步）\n"

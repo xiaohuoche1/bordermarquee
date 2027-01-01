@@ -1272,6 +1272,9 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 #pragma mark - 灵动岛环（复用边框视图的灯效，只换成胶囊几何）
 
 @interface BMIslandView : BMBorderView
+/// 灯环路径圆角：0 = 胶囊（半高）。长按展开的大卡片圆角约 44，
+/// 不是胶囊，管理器按真实岛体圆角下发。
+@property (nonatomic, assign) CGFloat pathCornerRadius;
 @end
 
 @implementation BMIslandView
@@ -1324,7 +1327,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (rect.size.width < 8.0 || rect.size.height < 4.0) {
         rect = CGRectMake(0, 0, 8, 4);
     }
-    CGFloat r = rect.size.height / 2.0;
+    CGFloat r = (self.pathCornerRadius > 0.0) ? self.pathCornerRadius
+                                              : rect.size.height / 2.0;
     // 硬约束：2r 不得大于短边，避免 CGPathAddRoundedRect 断言
     r = MIN(r, MIN(rect.size.width, rect.size.height) / 2.0);
     if (!isfinite(r) || r < 0.0) r = 0.0;
@@ -1334,13 +1338,14 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     return rect;
 }
 
-/// 胶囊周长：两条直边 + 一整圈（两个半圆）
+/// 圆角矩形周长（胶囊是 r=半高的特例，展开大卡片 r 约 44）
 - (CGFloat)perimeter {
     CGFloat width = 0.0;
-    CGRect rect = [self computeLayoutRectWithRadius:NULL width:&width];
-    CGFloat r = rect.size.height / 2.0;
-    CGFloat straight = MAX(0.0, rect.size.width - 2.0 * r);
-    return 2.0 * straight + 2.0 * (CGFloat)M_PI * r;
+    CGFloat r = 0.0;
+    CGRect rect = [self computeLayoutRectWithRadius:&r width:&width];
+    CGFloat total = 2.0 * (rect.size.width + rect.size.height)
+                  - 8.0 * r + 2.0 * (CGFloat)M_PI * r;
+    return (isfinite(total) && total > 0.0) ? total : 1.0;
 }
 
 @end
@@ -1392,6 +1397,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     uint64_t _lastPrefsState;
     CGRect _lastRealIslandRect;        // 真实岛体上次成功扫描结果（短时兜底）
     CFAbsoluteTime _lastRealIslandAt;
+    CGFloat _rootScanRadius;           // 本轮单个窗口扫描命中的岛体圆角
+    CGFloat _scanCornerRadius;         // 本轮胜出岛体的圆角
+    CGFloat _lastRealIslandRadius;
+    CGFloat _islandPathRadiusNow;      // 下发给岛环的路径圆角（含间隙）
+    NSTimer *_islandTimer;             // 岛环快速跟随（展开/收起 0.5 秒内跟上）
     CGSize _lastBorderSize;
     CGSize _lastIslandSize;
     BOOL _borderVisibleNow;
@@ -1487,6 +1497,22 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                                           userInfo:nil
                                            repeats:YES];
     [[NSRunLoop mainRunLoop] addTimer:_pollTimer forMode:NSRunLoopCommonModes];
+
+    // 岛环单独快速跟随：长按展开/收起只靠 1 秒轮询会慢一拍，
+    // 岛环开着时每 0.5 秒重算一次几何（关着直接跳过，不耗电）。
+    _islandTimer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:3.0]
+                                            interval:0.5
+                                              target:self
+                                            selector:BMSel("islandTick:")
+                                            userInfo:nil
+                                             repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_islandTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)islandTick:(NSTimer *)timer {
+    if (![BMPrefs boolKey:kBMEnabled default:YES]) return;
+    if (![BMPrefs boolKey:BMIslandEnabled default:NO]) return;
+    [self evaluateVisibility];
 }
 
 /// 辅助窗口类名：这些窗口不是承载界面的，层级再高也不能当判据/宿主。
@@ -1516,6 +1542,15 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             if (![sc isKindOfClass:[UIWindowScene class]]) continue;
             UIWindowScene *ws = (UIWindowScene *)sc;
             if (ws.screen != [UIScreen mainScreen]) continue;
+            // 系统场景按类名直接排除，不只靠打分：灵动岛/录屏/横幅场景
+            // 一旦被误选，覆盖窗口挂过去就重现「开了不显示」，
+            // 且下面的稳定性加分会把错误锁住不迁移。
+            NSString *sceneCls = NSStringFromClass([ws class]);
+            if ([sceneCls containsString:BMStr("Aperture")] ||
+                [sceneCls containsString:BMStr("Recording")] ||
+                [sceneCls containsString:BMStr("Banner")] ||
+                [sceneCls containsString:BMStr("Bulletin")] ||
+                [sceneCls containsString:BMStr("Curtain")]) continue;
             if (ws.activationState == UISceneActivationStateBackground ||
                 ws.activationState == UISceneActivationStateUnattached) continue;
             NSInteger score = (ws.activationState == UISceneActivationStateForegroundActive) ? 40 : 10;
@@ -1946,9 +1981,42 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 }
 
 /// 在单个窗口树里找类名含 Island 的视图，返回其在屏幕坐标下最可能的岛体矩形
+/// 视图是否近全黑，并读它的圆角（本体或铺满本体的子图层）。
+/// 展开大卡片的黑底常在子图层上，只看 backgroundColor 会漏。
+- (BOOL)bmViewIsDark:(UIView *)v radiusOut:(CGFloat *)radiusOut {
+    CGFloat radius = v.layer.cornerRadius;
+    BOOL dark = NO;
+    NSMutableArray<UIColor *> *colors = [NSMutableArray array];
+    if (v.backgroundColor) [colors addObject:v.backgroundColor];
+    if (v.layer.backgroundColor) {
+        [colors addObject:[UIColor colorWithCGColor:v.layer.backgroundColor]];
+    }
+    for (CALayer *sub in v.layer.sublayers) {
+        if (fabs(sub.bounds.size.width - v.bounds.size.width) < 4.0 &&
+            fabs(sub.bounds.size.height - v.bounds.size.height) < 4.0) {
+            if (sub.cornerRadius > radius) radius = sub.cornerRadius;
+            if (sub.backgroundColor) {
+                [colors addObject:[UIColor colorWithCGColor:sub.backgroundColor]];
+            }
+        }
+    }
+    for (UIColor *c in colors) {
+        CGFloat rr = 0.0, gg = 0.0, bb = 0.0, aa = 1.0;
+        if ([c getRed:&rr green:&gg blue:&bb alpha:&aa] && aa > 0.5 &&
+            rr * 0.3 + gg * 0.6 + bb * 0.1 < 0.22) {
+            dark = YES;
+            break;
+        }
+    }
+    if (radiusOut) *radiusOut = (isfinite(radius) && radius > 0.0) ? radius : 0.0;
+    return dark;
+}
+
 - (CGRect)bestIslandRectInRoot:(UIView *)root budget:(NSUInteger *)budget {
     CGRect best = CGRectZero;
     CGFloat bestArea = 0.0;
+    CGFloat bestRadius = 0.0;
+    _rootScanRadius = 0.0;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
     NSUInteger head = 0;
     while (head < queue.count && *budget > 0) {
@@ -1965,36 +2033,36 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                 BOOL shapeHit = NO;
                 CGRect b0 = v.bounds;
                 CGRect r = CGRectZero;
+                CGFloat candRadius = 0.0;
                 if (nameHit) {
                     r = [v convertRect:b0 toView:nil];
-                } else if (b0.size.width >= 110.0 && b0.size.width <= 380.0
-                           && b0.size.height >= 26.0 && b0.size.height <= 64.0
+                    [self bmViewIsDark:v radiusOut:&candRadius];
+                } else if (b0.size.width >= 110.0 && b0.size.width <= 430.0
+                           && b0.size.height >= 26.0 && b0.size.height <= 320.0
                            && v.alpha > 0.9 && !v.hidden) {
-                    // 黑药丸特征：顶部、近全黑或圆角≈半高（避免抓白色卡片）
                     CGRect cand = [v convertRect:b0 toView:nil];
                     if (CGRectGetMinY(cand) >= -5.0 && CGRectGetMinY(cand) <= 62.0) {
-                        UIColor *c = v.backgroundColor;
-                        if (!c && v.layer.backgroundColor) c = [UIColor colorWithCGColor:v.layer.backgroundColor];
-                        CGFloat rr = 0.0, gg = 0.0, bb = 0.0, aa = 1.0;
-                        BOOL dark = NO;
-                        if (c && [c getRed:&rr green:&gg blue:&bb alpha:&aa]) {
-                            if (rr * 0.3 + gg * 0.6 + bb * 0.1 < 0.22) dark = YES;
-                        }
-                        BOOL capsule = (v.layer.cornerRadius >= b0.size.height / 2.0 - 2.0);
-                        if (dark || capsule) {
-                            shapeHit = YES;
-                            r = cand;
+                        BOOL dark = [self bmViewIsDark:v radiusOut:&candRadius];
+                        BOOL capsule = (candRadius >= b0.size.height / 2.0 - 2.0);
+                        if (b0.size.height <= 64.0) {
+                            // 黑药丸：顶部、近全黑或圆角≈半高（避免抓白色卡片）
+                            if (dark || capsule) { shapeHit = YES; r = cand; }
+                        } else if (b0.size.width >= 280.0 && dark && candRadius >= 18.0) {
+                            // 长按展开的大卡片：近全屏宽、黑底、大圆角。
+                            // 旧版高度上限 100 把它挡在外面，环只能缩在卡片中间。
+                            shapeHit = YES; r = cand;
                         }
                     }
                 }
                 if (nameHit || shapeHit) {
-                    if (r.size.width >= 70.0 && r.size.width <= 420.0
-                        && r.size.height >= 22.0 && r.size.height <= 100.0
+                    if (r.size.width >= 70.0 && r.size.width <= 430.0
+                        && r.size.height >= 22.0 && r.size.height <= 320.0
                         && CGRectGetMinY(r) >= -10.0 && CGRectGetMinY(r) <= 95.0) {
                         CGFloat a = r.size.width * r.size.height;
                         if (a > bestArea) {
                             bestArea = a;
                             best = r;
+                            bestRadius = candRadius;
                             if (nameHit) _scanNameHits++;
                             else _scanShapeHits++;
                         }
@@ -2009,6 +2077,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         } @catch (id e) {
         }
     }
+    _rootScanRadius = bestRadius;
     return best;
 }
 
@@ -2038,7 +2107,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
                 CGRect r = [self bestIslandRectInRoot:w budget:&budget];
                 if (!CGRectIsEmpty(r)) {
                     CGFloat a = r.size.width * r.size.height;
-                    if (a > bestArea) { bestArea = a; best = r; }
+                    if (a > bestArea) {
+                        bestArea = a; best = r;
+                        _scanCornerRadius = _rootScanRadius;
+                    }
                 }
             } @catch (id e) {
             }
@@ -2046,11 +2118,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     }
     if (!CGRectIsEmpty(best)) {
         _lastRealIslandRect = best;
+        _lastRealIslandRadius = _scanCornerRadius;
         _lastRealIslandAt = CFAbsoluteTimeGetCurrent();
         return best;
     }
     if (!CGRectIsEmpty(_lastRealIslandRect) &&
         CFAbsoluteTimeGetCurrent() - _lastRealIslandAt < 2.5) {
+        _scanCornerRadius = _lastRealIslandRadius;
         return _lastRealIslandRect;
     }
     return CGRectZero;
@@ -2118,6 +2192,7 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     CGFloat islandH = 37.3 * isc;
     CGFloat islandY = 11.0;
     CGFloat islandCX = b.size.width / 2.0;
+    CGFloat islandRadius = islandH / 2.0;
     _islandRealNow = NO;
 
     CGRect real = [self realIslandRectInScreen];
@@ -2128,8 +2203,8 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         } @catch (id e) {
             local = real;
         }
-        BOOL sane = (local.size.width >= 70.0 && local.size.width <= 420.0
-                     && local.size.height >= 22.0 && local.size.height <= 100.0
+        BOOL sane = (local.size.width >= 70.0 && local.size.width <= 430.0
+                     && local.size.height >= 22.0 && local.size.height <= 320.0
                      && CGRectGetMinY(local) >= -10.0 && CGRectGetMinY(local) <= 95.0
                      && fabs(CGRectGetMidX(local) - b.size.width / 2.0) <= 80.0);
         if (sane) {
@@ -2138,6 +2213,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
             islandH = local.size.height * isc;
             islandY = local.origin.y + (local.size.height - islandH) / 2.0;
             islandCX = CGRectGetMidX(local);
+            // 圆角跟真实岛体：药丸是半高，展开大卡片约 44，读不到就估
+            if (_scanCornerRadius > 0.0) {
+                islandRadius = _scanCornerRadius * isc;
+            } else {
+                islandRadius = (local.size.height > 64.0) ? 44.0 * isc
+                                                           : islandH / 2.0;
+            }
         }
     }
     if (!_islandRealNow) {
@@ -2160,31 +2242,19 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     if (dy < -10.0) dy = -10.0;
     if (dy > 10.0) dy = 10.0;
 
-    // 活动态（录屏/听歌，状态由 poll 每轮更新）：间隙/偏移整套替换常态的，
-    // 不叠加（旧版 dx+ax、gap 取 MAX，调起来互相干扰）；
-    // 大小倍率只用于推算岛体时，贴真实岛时不再缩放。
+    // 活动态（录屏/听歌，状态由 poll 每轮更新）：只换间隙，
+    // 大小和左右/上下微调保持常态那套（旧版四件套整套替换，
+    // 活动态大小/偏移两个滑条只会把对齐好的环又调偏，已删）。
     _actAppliedNow = NO;
     _autoExtraNow = 0.0;
     if ([BMPrefs boolKey:BMIslandAuto default:YES] && (_autoRecNow || _autoPlayNow)) {
-        CGFloat ag = [BMPrefs doubleKey:BMIslandActGap default:10.0];
+        CGFloat ag = [BMPrefs doubleKey:BMIslandActGap default:6.0];
         if (!isfinite(ag) || ag < 0.0) ag = 0.0;
-        if (ag > 40.0) ag = 40.0;
-        CGFloat ax = [BMPrefs doubleKey:BMIslandActOffsetX default:0.0];
-        if (!isfinite(ax)) ax = 0.0;
-        if (ax < -40.0) ax = -40.0;
-        if (ax > 40.0) ax = 40.0;
-        CGFloat ay = [BMPrefs doubleKey:BMIslandActOffsetY default:0.0];
-        if (!isfinite(ay)) ay = 0.0;
-        if (ay < -10.0) ay = -10.0;
-        if (ay > 10.0) ay = 10.0;
+        if (ag > 20.0) ag = 20.0;
         gap = ag;
-        dx = ax;
-        dy = ay;
         if (!_islandRealNow) {
-            CGFloat as = [BMPrefs doubleKey:BMIslandActScale default:1.35];
-            if (!isfinite(as) || as <= 0.0) as = 1.35;
-            if (as < 0.7) as = 0.7;
-            if (as > 2.0) as = 2.0;
+            // 扫不到真实岛时按固定倍率推算展开宽，不再让用户调
+            CGFloat as = 1.35;
             // 岛展开主要是变宽、高基本不变：宽全倍率，高只跟一小部分
             CGFloat hs = 1.0 + (as - 1.0) * 0.25;
             if (hs < 0.85) hs = 0.85;
@@ -2205,6 +2275,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     // 不要把 frame.y 钳到 0 让整环下移（旧版活动态默认就下移约 7.5pt）。
     CGFloat maxPad = islandY + dy;
     if (pad > maxPad && maxPad > width / 2.0) pad = maxPad;
+    // 展开大卡片几乎占满屏宽：左右也收 pad，环不被屏幕边缘裁掉
+    CGFloat maxPadX = MIN(islandCX + dx - islandW / 2.0 - 1.0,
+                          b.size.width - (islandCX + dx + islandW / 2.0) - 1.0);
+    if (pad > maxPadX && maxPadX > width / 2.0) pad = maxPadX;
+    _islandPathRadiusNow = islandRadius + MAX(0.0, pad - width / 2.0);
     CGRect f = CGRectMake(islandCX + dx - islandW / 2.0 - pad,
                           islandY + dy - pad,
                           islandW + pad * 2.0,
@@ -2236,6 +2311,11 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
         [_islandView removeFromSuperview];
         _islandView = nil;
         return;
+    }
+    if (fabs(_islandView.pathCornerRadius - _islandPathRadiusNow) > 0.5) {
+        _islandView.pathCornerRadius = _islandPathRadiusNow;
+        [_islandView setNeedsLayout];
+        _prefsDirty = YES;   // 圆角变了周长也变，动画要重算
     }
     if (_islandView.superview != win) {
         [win addSubview:_islandView];
@@ -2288,8 +2368,10 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
 
     // ---------- 主边框 ----------
     BOOL show = enabled && scopeOK && !nightOff;
-    // 通知点亮期间豁免锁屏 / 息屏判断：来通知本来就是要亮给人看
-    if (!notifyActive && (_locked || _screenOff)) show = NO;
+    // 通知点亮期间豁免锁屏 / 息屏判断：来通知本来就是要亮给人看。
+    // 显示范围选「仅锁屏」时也豁免：旧版锁屏一律隐藏，这个设置项
+    // 实际永远不亮；默认「全部界面」仍保持锁屏自动隐藏不变。
+    if (!notifyActive && scope != 2 && (_locked || _screenOff)) show = NO;
     if (show) {
         if (_inForegroundApp && [BMPrefs boolKey:BMFullscreenHide default:NO]) show = NO;
         if (!notifyActive) {
@@ -2358,13 +2440,13 @@ static NSArray<UIColor *> *BMRainbowPalette(void) {
     @autoreleasepool {
         // 仅注册定时器与观察者，所有视图 / 私有对象延迟到 SB 就绪后的首轮轮询再触碰
         // 启动标记：这条日志在 = dylib 已注入 SpringBoard；没有它说明压根没加载
-        BMDebugLog(BMStr("v0.4.45 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
+        BMDebugLog(BMStr("v0.4.47 loaded pid=%d"), (int)[[NSProcessInfo processInfo] processIdentifier]);
         {
             NSUserDefaults *ld = [[NSUserDefaults alloc] initWithSuiteName:BMStr("com.jiboteng.bordermarquee")];
             NSInteger cnt = [ld integerForKey:BMStr("BMLoadCount")] + 1;
             [ld setInteger:cnt forKey:BMStr("BMLoadCount")];
             [ld setInteger:(NSInteger)[[NSProcessInfo processInfo] processIdentifier] forKey:BMStr("BMLoadPID")];
-            [ld setObject:BMStr("0.4.45") forKey:BMStr("BMLoadVersion")];
+            [ld setObject:BMStr("0.4.47") forKey:BMStr("BMLoadVersion")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMLoadTime")];
             [ld setDouble:CFAbsoluteTimeGetCurrent() forKey:BMStr("BMBeat")];
             [ld synchronize];
